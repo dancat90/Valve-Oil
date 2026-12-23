@@ -8,7 +8,7 @@ There is one manifest for each of QIDI's THR images, which is what a printer goe
 
 - QIDI's image, by size, version, and SHA-256;
 - the image to flash, the same in both, and the QIDI firmware it is flashed on (`targets`);
-- the earlier images a printer can still hold (`superseded`): `open-valve-oil.4`, `open-valve-oil.2`, `open-valve-oil.1`, and the images Valve Oil made by patching QIDI's;
+- the earlier images a printer can still hold (`superseded`): `open-valve-oil.4`, `open-valve-oil.3`, `open-valve-oil.2`, `open-valve-oil.1`, and the images Valve Oil made by patching QIDI's;
 - `original_bytes`, QIDI's own bytes where any of those patches changed them.
 
 The patched images aren't built anymore. A printer that holds one moves to the open image. The flash needs QIDI's image to fall back to, and when no copy is in the THR firmware backups or `~/update`, it is rebuilt from the image on the board by putting `original_bytes` back. The result is used only when its SHA-256 is that of QIDI's image.
@@ -16,6 +16,7 @@ The patched images aren't built anymore. A printer that holds one moves to the o
 | Earlier image | Reports | SHA-256 |
 |---|---|---|
 | `open-valve-oil.4` (dev builds only) | `open-valve-oil.4` | `68a9666b…` |
+| `open-valve-oil.3` (test printers only) | `open-valve-oil.3` | `7acc1318…` |
 | `open-valve-oil.2` (never released) | `open-valve-oil.2` | `f0680f70…` |
 | `open-valve-oil.1` (test printers only) | `open-valve-oil.1` | `4e37808f…` |
 | `max4-thr-valve-oil-v2` | `02.02.01.08-valve-oil.2` | `7c53a555…` |
