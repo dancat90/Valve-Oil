@@ -27,6 +27,12 @@
         "sha256": "68a9666b9f023f9c48ddaf1076ea4f8b1962fd050d2dc43a7a65fbef2ed4dd96"
       },
       {
+        "patch_id": "open-valve-oil.3",
+        "version": "open-valve-oil.3",
+        "size": 30920,
+        "sha256": "7acc1318fcece586dd8c1f02d689fe86f29cf3cf5ccebfe83f5fb9e3a1e90516"
+      },
+      {
         "patch_id": "open-valve-oil.2",
         "version": "open-valve-oil.2",
         "size": 30744,
