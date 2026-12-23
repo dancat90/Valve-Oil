@@ -180,6 +180,18 @@ export default defineConfig({
         changeOrigin: true,
         configure: (proxy) => proxy.on('proxyReq', (req) => req.getHeader('origin') && req.setHeader('origin', new URL(statusTarget).origin)),
       },
+      // Notifications (vo-services notify), likewise.
+      '/vo-notify': {
+        target: statusTarget,
+        changeOrigin: true,
+        configure: (proxy) => proxy.on('proxyReq', (req) => req.getHeader('origin') && req.setHeader('origin', new URL(statusTarget).origin)),
+      },
+      // The network share (vo-services shares), likewise.
+      '/vo-shares': {
+        target: statusTarget,
+        changeOrigin: true,
+        configure: (proxy) => proxy.on('proxyReq', (req) => req.getHeader('origin') && req.setHeader('origin', new URL(statusTarget).origin)),
+      },
       // Valve Oil's filament library (vo-services filaments), likewise.
       '/vo-filaments': {
         target: statusTarget,

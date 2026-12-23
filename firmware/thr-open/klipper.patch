@@ -1,0 +1,233 @@
+diff --git a/src/Makefile b/src/Makefile
+index 86c7407..631fad4 100644
+--- a/src/Makefile
++++ b/src/Makefile
+@@ -23,3 +23,4 @@ src-$(CONFIG_WANT_LDC1612) += sensor_ldc1612.c
+ src-$(CONFIG_WANT_HX71X) += sensor_hx71x.c
+ src-$(CONFIG_WANT_ADS1220) += sensor_ads1220.c
+ src-$(CONFIG_NEED_SENSOR_BULK) += sensor_bulk.c
++src-y += qidi_thr.c
+diff --git a/src/basecmd.c b/src/basecmd.c
+index 6d26884..cd94574 100644
+--- a/src/basecmd.c
++++ b/src/basecmd.c
+@@ -173,7 +173,8 @@ move_finalize(void)
+         shutdown("Already finalized");
+     struct move_queue_head dummy;
+     move_queue_setup(&dummy, sizeof(*move_free_list));
+-    move_list = alloc_chunks(move_item_size, 1024, &move_count);
++    // The move queue gets all the memory that is left
++    move_list = alloc_chunks(move_item_size, UINT16_MAX, &move_count);
+     move_reset();
+ }
+ 
+diff --git a/src/generic/armcm_timer.c b/src/generic/armcm_timer.c
+index ef38680..51f9c13 100644
+--- a/src/generic/armcm_timer.c
++++ b/src/generic/armcm_timer.c
+@@ -136,7 +136,7 @@ timer_dispatch_many(void)
+         if (unlikely(timer_is_before(tru, now))) {
+             // Check if there are too many repeat timers
+             if (diff < (int32_t)(-timer_from_us(1000)))
+-                try_shutdown("Rescheduled timer in the past");
++                qidi_thr_late_timer(-diff, 0);
+             if (sched_tasks_busy()) {
+                 timer_repeat_until = now + TIMER_REPEAT_TICKS;
+                 return TIMER_DEFER_REPEAT_TICKS;
+diff --git a/src/generic/serial_irq.c b/src/generic/serial_irq.c
+index 9891073..42fe97f 100644
+--- a/src/generic/serial_irq.c
++++ b/src/generic/serial_irq.c
+@@ -17,7 +17,7 @@
+ #define RX_BUFFER_SIZE 192
+ 
+ static uint8_t receive_buf[RX_BUFFER_SIZE], receive_pos;
+-static uint8_t transmit_buf[96], transmit_pos, transmit_max;
++static uint8_t transmit_buf[192], transmit_pos, transmit_max;
+ 
+ DECL_CONSTANT("SERIAL_BAUD", CONFIG_SERIAL_BAUD);
+ DECL_CONSTANT("RECEIVE_WINDOW", RX_BUFFER_SIZE);
+diff --git a/src/sched.c b/src/sched.c
+index 44cce55..6b51653 100644
+--- a/src/sched.c
++++ b/src/sched.c
+@@ -90,8 +90,9 @@ sched_add_timer(struct timer *add)
+     struct timer *tl = SchedStatus.timer_list;
+     if (unlikely(timer_is_before(waketime, tl->waketime))) {
+         // This timer is before all other scheduled timers
+-        if (timer_is_before(waketime, timer_read_time()))
+-            try_shutdown("Timer too close");
++        uint32_t now = timer_read_time();
++        if (timer_is_before(waketime, now))
++            qidi_thr_late_timer(now - waketime, 1);
+         if (tl == &deleted_timer)
+             add->next = deleted_timer.next;
+         else
+diff --git a/src/sched.h b/src/sched.h
+index 0a2bdc4..0496268 100644
+--- a/src/sched.h
++++ b/src/sched.h
+@@ -27,6 +27,7 @@ struct task_wake {
+ 
+ // sched.c
+ void sched_add_timer(struct timer*);
++void qidi_thr_late_timer(uint32_t ticks, uint_fast8_t added); // qidi_thr.c
+ void sched_del_timer(struct timer *del);
+ unsigned int sched_timer_dispatch(void);
+ void sched_timer_reset(void);
+diff --git a/src/sensor_lis2dw.c b/src/sensor_lis2dw.c
+index 8392200..29788e6 100644
+--- a/src/sensor_lis2dw.c
++++ b/src/sensor_lis2dw.c
+@@ -78,7 +78,7 @@ lis2dw_query(struct lis2dw *ax, uint8_t oid)
+     spidev_transfer(ax->spi, 1, sizeof(msg), msg);
+ 
+     spidev_transfer(ax->spi, 1, sizeof(fifo), fifo);
+-    fifo_empty = fifo[1]&0x3F;
++    fifo_empty = !(fifo[1]&0x3F);
+     fifo_ovrn = fifo[1]&0x40;
+ 
+     d[0] = msg[1]; // x low bits
+diff --git a/src/stepper.c b/src/stepper.c
+index 00a8ff0..f3c3081 100644
+--- a/src/stepper.c
++++ b/src/stepper.c
+@@ -164,7 +164,7 @@ stepper_event_full(struct timer *t)
+     // Next step event is too close to the last unstep
+     int32_t diff = s->time.waketime - min_next_time;
+     if (diff < (int32_t)-timer_from_us(1000))
+-        shutdown("Stepper too far in past");
++        qidi_thr_late_timer(-diff, 0);
+ reschedule_min:
+     s->time.waketime = min_next_time;
+     return SF_RESCHEDULE;
+diff --git a/src/stm32/Kconfig b/src/stm32/Kconfig
+index 037e37b..f288612 100644
+--- a/src/stm32/Kconfig
++++ b/src/stm32/Kconfig
+@@ -15,7 +15,7 @@ config STM32_SELECT
+     select HAVE_CHIPID
+     select HAVE_STEPPER_BOTH_EDGE
+     select HAVE_BOOTLOADER_REQUEST
+-    select HAVE_LIMITED_CODE_SIZE if MACH_STM32F031 || MACH_STM32F042
++    select HAVE_LIMITED_CODE_SIZE
+ 
+ config BOARD_DIRECTORY
+     string
+@@ -236,7 +236,7 @@ config RAM_SIZE
+     default 0x1800 if MACH_STM32F042
+     default 0x4000 if MACH_STM32F070 || MACH_STM32F072
+     default 0x2800 if MACH_STM32F103x6
+-    default 0x5000 if MACH_STM32F103 && !MACH_STM32F103x6 # Ram size of stm32f103x8
++    default 0x7900 if MACH_STM32F103 && !MACH_STM32F103x6 # What QIDI's own THR firmware uses
+     default 0x8000 if MACH_STM32G431
+     default 0x20000 if MACH_STM32G474
+     default 0xa000 if MACH_STM32L412
+diff --git a/src/stm32/adc.c b/src/stm32/adc.c
+index 39d4f64..51e71fe 100644
+--- a/src/stm32/adc.c
++++ b/src/stm32/adc.c
+@@ -120,6 +120,12 @@ gpio_adc_setup(uint32_t pin)
+     return (struct gpio_adc){ .adc = adc, .chan = chan };
+ }
+ 
++// Spikes shorter than 1us reach about 0.6% of conversions of the Smart 5's
++// thermistor. So each sample of a pin is the middle of three conversions. The
++// chip's own temperature has no spikes, and is converted once.
++static uint16_t thr_values[2];
++static uint8_t thr_count;
++
+ // Try to sample a value. Returns zero if sample ready, otherwise
+ // returns the number of clock ticks the caller should wait before
+ // retrying this function.
+@@ -133,7 +139,10 @@ gpio_adc_sample(struct gpio_adc g)
+             // Conversion still in progress or busy on another channel
+             goto need_delay;
+         // Conversion ready
+-        return 0;
++        if (adc_pins[g.chan] == ADC_TEMPERATURE_PIN || thr_count >= 2)
++            return 0;
++        thr_values[thr_count++] = adc->DR;
++        adc->SR = ~ADC_SR_STRT;
+     }
+     // Start sample
+     adc->SQR3 = g.chan;
+@@ -149,7 +158,12 @@ gpio_adc_read(struct gpio_adc g)
+ {
+     ADC_TypeDef *adc = g.adc;
+     adc->SR = ~ADC_SR_STRT;
+-    return adc->DR;
++    uint16_t value = adc->DR, a = thr_values[0], b = thr_values[1];
++    if (!thr_count)
++        return value;
++    thr_count = 0;
++    uint16_t low = a < b ? a : b, high = a < b ? b : a;
++    return value < low ? low : value > high ? high : value;
+ }
+ 
+ // Cancel a sample that may have been started with gpio_adc_sample()
+diff --git a/src/stm32/spi.c b/src/stm32/spi.c
+index 648e9bc..67788d6 100644
+--- a/src/stm32/spi.c
++++ b/src/stm32/spi.c
+@@ -16,7 +16,8 @@ struct spi_info {
+ };
+ 
+ DECL_ENUMERATION("spi_bus", "spi2", 0);
+-DECL_CONSTANT_STR("BUS_PINS_spi2", "PB14,PB15,PB13");
++// The THR's heater is on PB15, and its MAX6675 has no MOSI
++DECL_CONSTANT_STR("BUS_PINS_spi2", "PB14,PC0,PB13");
+ DECL_ENUMERATION("spi_bus", "spi1", 1);
+ DECL_CONSTANT_STR("BUS_PINS_spi1", "PA6,PA7,PA5");
+ DECL_ENUMERATION("spi_bus", "spi1a", 2);
+@@ -59,7 +60,7 @@ DECL_CONSTANT_STR("BUS_PINS_spi1a", "PB4,PB5,PB3");
+ #endif
+ 
+ static const struct spi_info spi_bus[] = {
+-    { SPI2, GPIO('B', 14), GPIO('B', 15), GPIO('B', 13), SPI_FUNCTION_ALL },
++    { SPI2, GPIO('B', 14), GPIO('C', 0), GPIO('B', 13), SPI_FUNCTION_ALL },
+     { SPI1, GPIO('A', 6), GPIO('A', 7), GPIO('A', 5), SPI_FUNCTION_ALL },
+     { SPI1, GPIO('B', 4), GPIO('B', 5), GPIO('B', 3), SPI_FUNCTION_ALL },
+ #if CONFIG_MACH_STM32G4
+diff --git a/src/trsync.c b/src/trsync.c
+index 3bf7aa6..a58be97 100644
+--- a/src/trsync.c
++++ b/src/trsync.c
+@@ -23,13 +23,13 @@ enum { TSF_CAN_TRIGGER=1<<0, TSF_REPORT=1<<2 };
+ 
+ static struct task_wake trsync_wake;
+ 
+-// Activate a trigger (caller must disable IRQs)
+-void
++// Activate a trigger (caller must disable IRQs). Returns whether it did.
++uint_fast8_t
+ trsync_do_trigger(struct trsync *ts, uint8_t reason)
+ {
+     uint8_t flags = ts->flags;
+     if (!(flags & TSF_CAN_TRIGGER))
+-        return;
++        return 0;
+     ts->trigger_reason = reason;
+     ts->flags = (flags & ~TSF_CAN_TRIGGER) | TSF_REPORT;
+     // Dispatch signals
+@@ -42,6 +42,7 @@ trsync_do_trigger(struct trsync *ts, uint8_t reason)
+         func(tss, reason);
+     }
+     sched_wake_task(&trsync_wake);
++    return 1;
+ }
+ 
+ // Timeout handler
+diff --git a/src/trsync.h b/src/trsync.h
+index c7cc9b5..2fc3d20 100644
+--- a/src/trsync.h
++++ b/src/trsync.h
+@@ -12,7 +12,7 @@ struct trsync_signal {
+ };
+ 
+ struct trsync *trsync_oid_lookup(uint8_t oid);
+-void trsync_do_trigger(struct trsync *ts, uint8_t reason);
++uint_fast8_t trsync_do_trigger(struct trsync *ts, uint8_t reason);
+ void trsync_add_signal(struct trsync *ts, struct trsync_signal *tss
+                        , trsync_callback_t func);
+ 

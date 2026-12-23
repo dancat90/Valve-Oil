@@ -61,6 +61,11 @@ Valve Oil's configuration SHALL reduce homing, probing, mesh, and filament-trans
 - **AND** adjustments from the touchscreen, Valve Oil UI, Fluidd, or the console during the print are still saved
 - **AND** an absolute Z offset set from anywhere replaces the earlier adjustments, so only the file's adjustments after it are left out
 
+#### Scenario: A print with a measured Z offset ends
+- **WHEN** a print that used a measured Z offset ends, finished or cancelled
+- **THEN** the saved `z_offset` is unchanged, and only the operator's adjustment to the measured offset is saved, without the print file's own adjustments
+- **AND** one resumed after a power cut or a Klipper restart saves nothing
+
 ### Requirement: X/Y top speed within each motor's limit
 On the Max 4, the toolhead top speed SHALL keep every CoreXY motor at or below 800 mm/s of belt in any direction: `max_velocity`, Z tilt `speed`, and bed mesh `speed` SHALL be at most 565 mm/s, Valve Oil macros and guarded speed patches SHALL not move X/Y faster than that, and `SET_VELOCITY_LIMIT VELOCITY=` SHALL not raise the limit above the configured `max_velocity`.
 
@@ -328,9 +333,9 @@ On the Smart 5, Valve Oil's macros SHALL use the Smart 5's homing sequence, posi
 - **AND** a move from behind Y 180 onto the bed comes straight forward to Y 180 first, including the travel after a filament change, pause, or cancelled part, and before probing
 
 #### Scenario: Smart 5 leaves the chute after a finished load, unload, eject, cancel, or print end
-- **WHEN** a QIDI Box or external spool load, unload, or eject finishes at the waste chute between prints, from Valve Oil UI, the VO screen, QIDI's touchscreen, or the console, or `CANCEL_PRINT` parks at the chute, or a print ends with Valve Oil's end G-code
+- **WHEN** a QIDI Box or external spool load, unload, or eject finishes at the waste chute between prints, from Valve Oil UI, the VO screen, or the console, or `CANCEL_PRINT` parks at the chute, or a print ends with Valve Oil's end G-code
 - **THEN** the toolhead then comes straight forward along Y, keeping X, to Y 169, clear of the rear window
-- **AND** a filament change or unload during a print that goes on printing, a flow that pauses for the operator or is stopped, and QIDI's touchscreen load waiting for filament stay at the chute
+- **AND** a filament change or unload during a print that goes on printing, and a flow that pauses for the operator, waits for filament, or is stopped stay at the chute
 
 #### Scenario: Smart 5 rear-bed scrape follows the probed strip height
 - **WHEN** Valve Oil's print start scrapes the nozzle behind the bed on a Smart 5
@@ -432,11 +437,6 @@ On the Q2, Valve Oil's macros SHALL use QIDI's Q2 homing sequence, positions, wi
 #### Scenario: Q2 cut presses at QIDI's cutter position
 - **WHEN** the filament is cut on a Q2, by QIDI's tool change and unload or by Valve Oil's macros
 - **THEN** the toolhead homes only X and Y if they aren't homed, and presses the front-left cutter once to QIDI's X -0.5, without QIDI's second press and 1 second holds, as every printer's cut does
-
-#### Scenario: Q2 touchscreen load leaves Z alone
-- **WHEN** QIDI's touchscreen loads (`M604`) filament on a Q2, with Z not homed after a print
-- **THEN** only X and Y are homed, and Z stays unhomed
-- **AND** the load heats, pushes, and purges at the chute as QIDI's Q2 load does
 
 #### Scenario: Q2 stock-named cut and chute moves set absolute positioning
 - **WHEN** the stock-named cutter macro `CUT_FILAMENT_1` or chute macro `MOVE_TO_TRASH` runs on a Q2

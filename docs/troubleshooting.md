@@ -42,13 +42,13 @@ Automatic updates and **Update now** don't install anything while Klipper isn't 
 
 ## The USB installer
 
-**The Valve Oil package isn't listed under Firmware → Offline Update.** The drive must be formatted FAT32, with the `QD_Update` folder at its top level as the zip has it. Each printer lists only its own package, named `QD_MAX4_…` on the Max 4, `QD_PLUS5_…` on the Plus 5, `S5_…` on the Smart 5, and `QD_Q2_…` on the Q2.
+**The Valve Oil package isn't listed under Firmware → Offline Update in QIDI's app.** The drive must be formatted FAT32, with the `QD_Update` folder at its top level as the zip has it. Each printer lists only its own package, named `QD_MAX4_…` on the Max 4, `QD_PLUS5_…` on the Plus 5, `S5_…` on the Smart 5, and `QD_Q2_…` on the Q2.
 
 **QIDI's app came back after the package installed, and Valve Oil's installer never appeared.** The installer can take several minutes to appear while the touchscreen app restarts and Klipper gets ready. If it never does, the drive has a log of why in `valve-oil/logs`, and the printer has one in `~/printer_data/logs`.
 
 **The touchscreen says QIDI's update files are missing.** QIDI's Offline Update empties `/home/qidi/update` before it runs any package, and neither the drive, the copy Valve Oil keeps, nor this project's mirror had QIDI's files for this printer's firmware. Nothing else was changed. See [QIDI's update folder is empty](#qidis-update-folder-is-empty).
 
-**Install stopped.** The screen names the step that didn't finish, why, and what state the printer was left in. The log is on the drive as `valve-oil-install.log`. **Try again** runs the install again, and **Quit** gives the touchscreen back to QIDI's app.
+**Install stopped.** The screen names the step that didn't finish, why, and what state the printer was left in. The log is on the drive as `valve-oil-install.log`. **Try again** runs the install again, and **Quit** gives the touchscreen back to the VO screen, or to QIDI's app on a printer without Valve Oil.
 
 **The printer wasn't restarted.** The installer found that the printer would stop at its boot logo if it restarted. Don't turn the printer off. Run `~/valve-oil/install.sh` over SSH, which repairs it, then tap **Try again**, or see [Recovering a printer that won't boot](recovering-an-unbootable-printer.md).
 
@@ -81,6 +81,7 @@ What it says, and what to do:
 
 - **`Installing QIDI firmware … failed`** or **`The board firmware could not be updated (…); no board was written.`**: run `./install.sh` to try again.
 - **`A board firmware write could not be verified`**: the board may hold part of an image. See [A board flash couldn't be verified](#a-board-flash-couldnt-be-verified), then run `./install.sh` to finish the update.
+- **`The THR firmware could not be verified`**: turn the printer off with its power switch, wait 10 seconds, and turn it on again. Then run `./install.sh` to finish the update. This one is safe to turn off, whatever the touchscreen says.
 - **`The mainboard was not found on USB`**: check that the printer is fully powered, then run `./install.sh`.
 - **`The mainboard still runs firmware …, which the Klipper in QIDI firmware … can't use`**: run `./install.sh` again, which updates the mainboard and finishes the update. If the mainboard still isn't updated, [report it](#reporting-a-problem).
 - **`QIDI firmware … and the board firmware are installed, but installing Valve Oil for it failed`**: run `./install.sh` again.
@@ -92,11 +93,11 @@ The update's log is `~/.cache/valve-oil/firmware-update/update.log`, with QIDI's
 
 ### A board flash couldn't be verified
 
-The board may hold part of an image. Klipper and the touchscreen stay stopped, and other installer commands refuse to run until the board is rescued. **Don't turn the printer off.** Run the command the installer printed, from `~/valve-oil`:
+The board may hold part of an image. Klipper and the touchscreen stay stopped, and other installer commands refuse to run until the board is rescued. **Don't turn the printer off** unless the THR is the only board named. Run the command the installer printed, from `~/valve-oil`:
 
 - Mainboard: `./mainboard-firmware.sh rescue`. See [If a flash fails](../firmware/MAINBOARD_FIRMWARE.md#if-a-flash-fails).
 - USB Box: `./box-firmware.sh rescue --box N`. See [If a flash fails](../firmware/BOX_FIRMWARE.md#if-a-flash-fails).
-- THR: nothing to run. Turn the printer off with its power switch, wait 10 seconds, and turn it on again. Valve Oil finishes the THR firmware as the printer starts. `./install.sh` finishes it too. See [If a THR flash is interrupted](firmware.md#if-a-thr-flash-is-interrupted).
+- THR: nothing to run. Turn the printer off with its power switch, wait 10 seconds, and turn it on again. Valve Oil finishes the THR firmware as the printer starts. `./install.sh` finishes it too, unless it says to turn the printer off and on. See [If a THR flash is interrupted](firmware.md#if-a-thr-flash-is-interrupted).
 
 If this happened during a QIDI firmware update, run `./install.sh` after the rescue to finish the update.
 
@@ -108,19 +109,19 @@ On the Max 4, a QIDI firmware update updates the closed-loop motor drivers only 
 
 On the Max 4, the update stopped with `The closed-loop motor driver update failed:` and why. QIDI's firmware wasn't installed and the other driver wasn't touched. Klipper may say it can't reach the driver that failed. Run `./install.sh` again to retry. If it keeps failing, open the support issue the result links. If it also says Valve Oil couldn't reset the motor drivers' connection, turn the printer off and on before using it. Don't print until both drivers report their firmware again.
 
-## The touchscreen says "Printer service failed to start"
+<a id="the-touchscreen-says-printer-service-failed-to-start"></a>
 
-QIDI's touchscreen shows `Printer service failed to start` (`QDC_400_005_015_001`) when it couldn't reach Moonraker for a while, and keeps showing it after Moonraker is back. If Fluidd loads and shows the printer, restart the touchscreen app from Fluidd's power menu (see [Restart the touchscreen app](fluidd.md#restart-the-touchscreen-app)), or reboot the printer.
+## Fluidd and Valve Oil UI can't connect to the printer
 
-If Fluidd can't connect either, Moonraker isn't running. Over SSH, `systemctl status moonraker` shows why, and the end of `~/printer_data/logs/moonraker.log` usually names the error.
+If the pages load but can't connect, Moonraker isn't running. Over SSH, `systemctl status moonraker` shows why, and the end of `~/printer_data/logs/moonraker.log` usually names the error. If only the touchscreen is frozen, [restart it](fluidd.md#restart-the-touchscreen-app).
 
-## The touchscreen says "Update failed. Please ensure the MCU is properly connected"
+## Klipper says `Can not update MCU 'mcu' config as it is shutdown`
 
-QIDI's touchscreen shows `Update failed. Please ensure the MCU is properly connected, then click "Restart Firmware" or retry the update.` (`QDC_100_005_000_001`) when Klipper reports `Can not update MCU 'mcu' config as it is shutdown`. Nothing was being flashed. Klipper restarted while a heater was on, and the board running that heater shut down. Press **Restart Firmware** on the touchscreen, or run `FIRMWARE_RESTART` from Fluidd's console.
+Klipper restarted while a heater was on, and the board running that heater shut down. Tap **Firmware restart** on the touchscreen, or run `FIRMWARE_RESTART` from Fluidd's console.
 
 ## Klipper says `Option 'serial' in section 'mcu' must be specified`
 
-Klipper shows this, and the touchscreen shows it under `QDC_100_005_000_001`, when `~/printer_data/config/printer.cfg` is empty. A factory reset isn't needed. Over SSH, put back `printer.cfg` from the newest backup of a Valve Oil install or update, and run the installer again, which puts back its own changes to the file:
+Klipper and the touchscreen show this when `~/printer_data/config/printer.cfg` is empty. A factory reset isn't needed. Over SSH, put back `printer.cfg` from the newest backup of a Valve Oil install or update, and run the installer again, which puts back its own changes to the file:
 
 ```bash
 cd ~/printer_data && ls -t vo-before-install-*.zip | head -1
@@ -128,7 +129,7 @@ unzip -p <that backup>.zip config/printer.cfg > config/printer.cfg
 cd ~/valve-oil && ./install.sh
 ```
 
-Then press **Restart Firmware** on the touchscreen, or run `FIRMWARE_RESTART` from Fluidd's console. Calibration saved since that backup, such as an input shaper result, isn't in it, so run it again.
+Then tap **Firmware restart** on the touchscreen, or run `FIRMWARE_RESTART` from Fluidd's console. Calibration saved since that backup, such as an input shaper result, isn't in it, so run it again.
 
 ## The toolhead is stuck in the filament cutter
 
@@ -248,6 +249,14 @@ A board, usually the toolhead board (THR), stopped taking Klipper's commands for
 
 Turn the printer off and reseat the board's cable at both ends. Where screws hold a plug, loosen them, push the plug fully in, and tighten them again. If it keeps happening, [report it](#reporting-a-problem) with the support bundle and say where the toolhead was each time.
 
+### A board ran events late
+
+`THR ran 3 timed events late, by up to 4.2 ms, and carried on.` in the console means Klipper's commands reached the toolhead board after they were due. The board ran them as soon as they came, and the print goes on. A few of these at a busy moment do no harm. If they keep coming, or a print shows marks where they did, [report it](#reporting-a-problem) with the support bundle.
+
+### The load cell stopped giving readings
+
+Homing or probing stopped with `WEIGHT sensor error`, and the console says `Load-cell probe stopped because the load cell gave no usable readings`. The toolhead board stopped the move because it couldn't tell whether the nozzle touched the bed. Turn the printer off, reseat the toolhead's cables, and home again. If it comes back, contact QIDI support about the load cell. When the console says `Load-cell probe endstop sync failure` instead, a board or Klipper answered too late. [Report it](#reporting-a-problem) if it keeps happening.
+
 ### A board's connection keeps losing Klipper's commands
 
 Klipper had to send a board, usually the toolhead board (THR), its commands again and again because the board didn't get them. A healthy board needs no resends. The console says so, for example `Klipper had to resend commands to THR 9 times in the last 10 minutes`, and repeats it at most once an hour. A printer warning, such as `The connection to THR keeps losing Klipper's commands.`, stays until the board has gone an hour without a resend or Klipper restarts. Each loss delays the board's commands, heater changes included. A longer one [stops the board taking commands](#a-board-stopped-taking-klippers-commands) and can end a print.
@@ -356,7 +365,7 @@ except Exception as exc:
 PY
 ```
 
-It prints the installed Valve Oil version, QIDI's firmware versions for every board, the firmware Klipper says the mainboard, the THR, and each USB Box actually run (**Boards running**, which shows a Valve Oil build such as `02.02.01.08-valve-oil.1`), how many USB Boxes `box.cfg` lists, the kernel, whether automatic updates, zram, and QIDI AI detection are on, whether Valve Oil has saved toolhead board firmware backups, and Klipper's state.
+It prints the installed Valve Oil version, QIDI's firmware versions for every board, the firmware Klipper says the mainboard, the THR, and each USB Box actually run (**Boards running**, which shows a Valve Oil build such as `open-valve-oil.6`), how many USB Boxes `box.cfg` lists, the kernel, whether automatic updates, zram, and QIDI AI detection are on, whether Valve Oil has saved toolhead board firmware backups, and Klipper's state.
 
 ### Logs
 

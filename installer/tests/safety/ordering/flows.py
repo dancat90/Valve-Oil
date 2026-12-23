@@ -173,6 +173,15 @@ def _tool_change_steps(run):
             print_text("print with a filament change", _ended(run.printer_id, job.text))]
 
 
+def _tool_without_slot_steps(run):
+    """Issue #903: the print file changes to T4 with one Box. The operator resumes, then gives it slot 1."""
+    filaments = [slicer.Filament(temperature=220)] * 5
+    job = slicer.print_with_change("orca", run.printer_id, filaments=filaments, current=0, following=4)
+    return [("start position", _ready_to_print),
+            print_text("print that changes to a tool with no slot", _ended(run.printer_id, job.text)),
+            wait(5.), command("RESUME"), command("VO_RUNOUT_CONTINUE SLOT=1")]
+
+
 def _ready_to_print(run, at=(150., 150., 2.)):
     """The printer as print start leaves it, as FlowPrinter.start_print sets it, for a print file with no start."""
     printer = run.printer
@@ -350,6 +359,7 @@ FLOWS = {flow.name: flow for flow in (
     Flow("print", _print_steps, ("no_box", "box", "box_off", "enable_box_no_box", "external_with_box", "at_chute",
                                  "after_error_cancel", "motors_off_part", "no_filament")),
     Flow("tool_change", _tool_change_steps, ("box", "no_box")),
+    Flow("tool_without_slot", _tool_without_slot_steps, ("box",)),
     Flow("runout", _runout_steps, ("box",)),
     Flow("external_runout", _external_runout_steps, ("external_with_box",)),
     Flow("hub_runout", _hub_runout_steps, ("box_auto_reload",)),
@@ -376,10 +386,11 @@ FLOWS = {flow.name: flow for flow in (
     # The bed soak test, which homes, wipes, levels, and meshes until the bed settles, about 18 minutes here.
     Flow("bed_soak", lambda run: [command("VO_BED_SOAK BED=60"), wait(1200.)], ("no_box",),
          printers=(*PRINTERS, Q2)),
-    # The Q2's own flows, as test_q2_cut_and_unload's: its cold cut, and the touchscreen's load after a print.
+    # The external spool's load after a print, as QIDI's three M604 commands. QIDI's own homed Z onto the part.
+    Flow("external_load", _box_command_steps("M604 T0 S220\nM604 T1 S220\nM604 T2 S220"),
+         ("external_motors_off_part",), printers=(*PRINTERS, Q2)),
+    # The Q2's cold cut, as test_q2_cut_and_unload's.
     Flow("q2_cut", _box_command_steps("VO_CUT_FILAMENT"), ("no_box", "motors_off_part"), printers=(Q2,)),
-    Flow("q2_load", _box_command_steps("M604 T0 S220\nM604 T1 S220\nM604 T2 S220"), ("motors_off_part",),
-         printers=(Q2,)),
 )}
 # Flows design.md lists that the stand-ins can't run, with why.
 NOT_RUN = {

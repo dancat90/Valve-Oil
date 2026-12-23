@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import logging
@@ -16,15 +17,15 @@ from pathlib import Path
 
 FIRMWARE = Path(__file__).resolve().parents[1] / "firmware"
 # One manifest per QIDI THR image; the installer passes the one pinned for the printer's target firmware.
-MANIFESTS = ("max4-thr-valve-oil-v2.json", "smart5-thr-valve-oil-v2.json")
+MANIFESTS = ("thr-02.02.01.08.json", "thr-02.02.01.09.json")
 MANIFEST = FIRMWARE / MANIFESTS[0]
 if __package__:
     from . import thr_bootloaders
-    from .build_box_firmware import programmable_images, terminal_signals_ignored
+    from .build_box_firmware import known_images, programmable_images, terminal_signals_ignored
     from .klipper_debug_read import read_bytes, read_confirmed
 else:
     import thr_bootloaders
-    from build_box_firmware import programmable_images, terminal_signals_ignored
+    from build_box_firmware import known_images, programmable_images, terminal_signals_ignored
     from klipper_debug_read import read_bytes, read_confirmed
 
 identify_bootloader = thr_bootloaders.identify_bootloader
@@ -46,13 +47,53 @@ def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def manifest_for_stock(stock_sha256: str) -> tuple[str, dict]:
+    """The name and content of the manifest for QIDI's image with this SHA-256."""
+    for name in MANIFESTS:
+        manifest = json.loads((FIRMWARE / name).read_text(encoding="utf-8"))
+        if manifest["thr"]["stock_sha256"] == stock_sha256:
+            return name, manifest
+    raise ValueError("No THR manifest is for this stock image")
+
+
+def image_sizes(manifest: dict) -> dict[str, int]:
+    """The size of every image the manifest admits, by SHA-256."""
+    return {value: image["size"] for value, image in known_images(manifest["thr"]).items()}
+
+
+def application_sizes(manifest: dict) -> list[int]:
+    return sorted(set(image_sizes(manifest).values()))
+
+
 def admitted_image(data: bytes, manifest: dict) -> str:
-    thr = manifest["thr"]
     value = digest(data)
-    known = {thr["stock_sha256"], thr["patched_sha256"], *(entry["sha256"] for entry in thr.get("superseded", ()))}
-    if len(data) != thr["size"] or value not in known:
+    if image_sizes(manifest).get(value) != len(data):
         raise ValueError("Unrecognized THR image")
     return value
+
+
+def image_in(region: bytes, manifest: dict) -> bytes | None:
+    """The admitted image at the start of an application region, or None."""
+    for size in application_sizes(manifest):
+        try:
+            admitted_image(region[:size], manifest)
+        except ValueError:
+            continue
+        return region[:size]
+    return None
+
+
+def stock_from_patched(application: bytes, manifest: dict) -> bytes | None:
+    """QIDI's image rebuilt from an earlier Valve Oil image, which is QIDI's with a few edits: the manifest holds QIDI's
+    bytes wherever any of those images differs. None unless the result is exactly QIDI's image."""
+    thr = manifest["thr"]
+    if len(application) != thr["size"]:
+        return None
+    stock = bytearray(application)
+    for entry in thr["original_bytes"]:
+        offset, original = int(entry["offset"], 0), bytes.fromhex(entry["bytes"])
+        stock[offset:offset + len(original)] = original
+    return bytes(stock) if digest(stock) == thr["stock_sha256"] else None
 
 
 def load_backup(directory: Path, manifest: dict) -> tuple[bytes, bytes]:
@@ -113,10 +154,6 @@ def encode(kind: int, payload: bytes) -> bytes:
     return b"\xa5" + body + crc16(body).to_bytes(2, "big")
 
 
-class RetryPacket(Exception):
-    pass
-
-
 class RecoveryFailed(Exception):
     pass
 
@@ -134,6 +171,10 @@ class Bootloader:
     # start a rescue sends a WAITS board that answers early in boot, which may be in its startup window.
     POWER_TO_KERNEL_SECONDS = 2.5
     START_MARGIN_SECONDS = 0.5
+    # How long overwrite tries: a whole startup window of any build, a watchdog's reset, and the next window.
+    OVERWRITE_SECONDS = 30.0
+    # An identity request with a wrong CRC. A bootloader answers it with an error in any state and does nothing else.
+    DAMAGED = encode(0, b"\x01\x00")[:-1] + bytes([encode(0, b"\x01\x00")[-1] ^ 1])
 
     def __init__(self, port, profile, clock=time.monotonic, sleep=time.sleep, *, journal=None, boot_clock=None):
         self.port = port
@@ -179,74 +220,22 @@ class Bootloader:
                     # An error frame, or a data packet the bootloader rejected: kept for the record.
                     self._log("frame", kind=kind, payload=payload.hex())
                 yield kind, payload
-            chunk = self.port.read(100)
+            chunk = self.port.read(1)
             if chunk:
                 self.buffer.extend(chunk)
 
-    def exchange(self, kind: int, payload: bytes, accept, *, attempts: int = 3,
-                 timeout: float = 5, retry_timeout: bool = True):
-        raw = encode(kind, payload)
-        for _ in range(attempts):
-            if self.port.write(raw) != len(raw):
-                raise OSError("Incomplete UART write")
-            self.port.flush()
-            try:
-                for reply_kind, reply in self.receive(self.clock() + timeout):
-                    if accept(reply_kind, reply):
-                        return reply
-            except RetryPacket:
-                continue
-            if not retry_timeout:
-                break
-        raise TimeoutError("Expected THR acknowledgement not received; transfer is not verified")
-
-    def probe(self) -> bytes:
-        def accept(kind, reply):
-            if kind != 0:
-                return False
-            if reply != self.profile.identity_reply:
-                raise ValueError("Unrecognized THR bootloader identity; no erase command sent")
-            return True
-        return self.exchange(0, b"\x01\x00", accept)
-
-    def transfer(self, image: bytes, manifest: dict) -> dict:
-        image_hash = admitted_image(image, manifest)
-        self.probe()
-        # A start acknowledgement can be lost after erase; do not repeat that boundary.
-        self.exchange(1, b"\x01\x00" + len(image).to_bytes(4, "big"),
-                      lambda kind, reply: kind == 1 and reply == self.profile.start_reply, attempts=1)
-        for index, offset in enumerate(range(0, len(image), 1024)):
-            data = image[offset:offset + 1024]
-            header = index.to_bytes(4, "big") + len(data).to_bytes(2, "big")
-            def accepted(kind, reply):
-                if kind != 2 or len(reply) != 7 or reply[:6] != header:
-                    return False
-                if reply[6] == 2:
-                    raise RetryPacket()
-                if reply[6] != 1:
-                    raise ValueError("Unexpected THR data acknowledgement status")
-                return True
-
-            # Only a valid NACK proves an unsafe-to-repeat packet was rejected.
-            self.exchange(2, header + data, accepted,
-                          retry_timeout=index != 0 or self.profile.packet_zero_retry_safe)
-        self.exchange(1, b"\x02\x01", lambda kind, reply: kind == 1 and reply == self.profile.end_reply,
-                      attempts=1)
-        return {"transfer_acknowledged": True, "verified": False, "application_sha256": image_hash}
-
-    # Recovery relies on the recoverable profile's measured session, exit and startup timers and on what it does when
+    # Recovery relies on the profile's measured session, exit and startup timers and on what it does when
     # a session goes quiet (thr_bootloaders); see the THR entries in openspec/observations/qidi-platform.md.
     def transfer_recovering(self, image: bytes, fallback: bytes, manifest: dict) -> dict:
         image_hash = self._recovery_images(image, fallback, manifest)
-        self.probe()
-        self.last_reply = self.clock()
+        # Asked only early in the startup window. In its last second a bootloader answers and leaves anyway.
+        if not self._identity_probe(1.5):
+            raise TimeoutError("The THR bootloader did not answer; nothing was erased")
         return self._recover(image, fallback, image_hash, started=False)
 
     def _recovery_images(self, image: bytes, fallback: bytes, manifest: dict) -> str:
-        if not self.profile.recoverable:
-            raise ValueError("Transfer recovery is not validated for this bootloader")
         image_hash = admitted_image(image, manifest)
-        if admitted_image(fallback, manifest) != manifest["thr"]["stock_sha256"] or len(fallback) != len(image):
+        if admitted_image(fallback, manifest) != manifest["thr"]["stock_sha256"]:
             raise ValueError("The recovery fallback must be the admitted stock application")
         return image_hash
 
@@ -268,7 +257,7 @@ class Bootloader:
                 # Start into a session that may hold data would program the fallback offset,
                 # so an unconfirmed restart waits out any session again instead.
                 for _ in range(self.RESTART_ROUNDS):
-                    if self._await_reset(len(fallback)):
+                    if self._await_reset(fallback):
                         break
                 else:
                     raise RecoveryFailed("THR bootloader restart was not confirmed; THR state is unknown")
@@ -311,7 +300,7 @@ class Bootloader:
             # Wait the session out: a WAITS board then waits, and a RESTARTS board's new startup window is caught if
             # it hasn't passed.
             for _ in range(self.RESTART_ROUNDS):
-                if self._await_reset(len(image)):
+                if self._await_reset(image):
                     self._log("rescue-restarted")
                     return self._recover(image, fallback, image_hash, started=True)
             return None
@@ -378,10 +367,79 @@ class Bootloader:
         # When the board last heard anything that could keep a session open.
         self.last_sent = self.clock() if last_sent is None else last_sent
         for _ in range(self.RESTART_ROUNDS):
-            if self._await_reset(len(image)):
+            if self._await_reset(image):
                 self._log("rescue-restarted")
                 return self._recover(image, fallback, image_hash, started=True)
         return None
+
+    # ---- QIDI's image over whatever the application region holds -------------------------------------------------------
+
+    def overwrite(self, stock: bytes, manifest: dict, *, caught: tuple[str, float, float] | None = None) -> dict | None:
+        """Write the stock image once a bootloader is proved to be held (_held), whatever the application region holds:
+        an image that never answers leaves nothing to read, and no journal shows it. Returns the transfer result, or
+        None, with nothing erased, when no bootloader could be held.
+
+        caught: the boot unit's catch, as for rescue."""
+        image_hash = self._recovery_images(stock, stock, manifest)
+        self._log("overwrite-start", boot_elapsed=self.boot_clock() if self.boot_clock else None)
+        answered = (caught is not None and bytes.fromhex(caught[0]) == self.profile.identity_reply
+                    and self.clock() < caught[2] + self.profile.session_ticks / 1000 / self.MAX_CLOCK_RATE - 1)
+        end = self.clock() + self.OVERWRITE_SECONDS
+        while self.clock() < end:
+            if answered or self._identity_probe(1.0):
+                answered = False
+                if not self._held():
+                    self._log("not-held")
+                    continue
+                self._log("held")
+                if self.profile.after_session == HALTS:
+                    # Its session must never go quiet, so a start whose reply is lost isn't waited out as below.
+                    self.last_reply = self.clock()
+                    return self._recover(stock, stock, image_hash, started=False)
+                self._note(stock, None)
+                self._send(1, b"\x01\x00" + len(stock).to_bytes(4, "big"))
+                if self._wait(5, self._is_start):
+                    self.last_reply = self.clock()
+                    return self._recover(stock, stock, image_hash, started=True)
+                self._log("start-unacknowledged")
+            if self._answers_damaged():
+                # It answers, but not identity: a data session, of a transfer that died or of the start above. Every
+                # packet keeps it open, so it is left alone until it has ended at any clock rate. The board then waits,
+                # or is in its next startup window, which the slowest clock still leaves open. A HALTS board halts, and the
+                # next power-on recovers it.
+                self._log("session-open")
+                self.sleep((self.profile.session_ticks + self.profile.exit_ticks) / 1000 / self.MIN_CLOCK_RATE + 0.1)
+                end = max(end, self.clock() + self.OVERWRITE_SECONDS / 2)
+        return None
+
+    def _answers_damaged(self, *, held: bool = False) -> bool:
+        """Whether a bootloader answers DAMAGED. A data session of 31f8344d... answers it as a rejected data packet;
+        with held, only the answer outside a session counts."""
+        if self.port.write(self.DAMAGED) != len(self.DAMAGED):
+            raise OSError("Incomplete UART write")
+        self.port.flush()
+        self.last_sent = self.clock()
+        return self._wait(self.PAIR_INTERVAL, lambda kind, reply: (kind == 0xfe and reply == b"\x01")
+                          or (not held and kind == 2 and len(reply) == 7 and reply[6] == 2)) is not None
+
+    def _held(self) -> bool:
+        """Whether the bootloader that just answered identity stays. In the last exit_ticks before it starts the
+        application every build answers identity, takes a start and erases, and then jumps anyway. So it is asked again
+        until longer than that has passed at the slowest clock. A held bootloader answers no second identity request and
+        still answers DAMAGED; one that restarted meanwhile answers identity, and the wait begins again."""
+        margin = self.profile.exit_ticks / 1000 / self.MIN_CLOCK_RATE + 0.1
+        since = self.clock()
+        end = since + self.OVERWRITE_SECONDS / 2
+        while self.clock() < end:
+            self._send(0, b"\x01\x00")
+            if self._wait(self.PAIR_INTERVAL, self._is_identity):
+                since = self.clock()
+                continue
+            if not self._answers_damaged(held=True):
+                return False
+            if self.clock() >= since + margin:
+                return True
+        return False
 
     def _start_allowed(self, boot_elapsed: float | None) -> bool:
         if boot_elapsed is None:
@@ -431,7 +489,7 @@ class Bootloader:
                 return True
         return False
 
-    def _await_reset(self, size: int) -> bool:
+    def _await_reset(self, image: bytes) -> bool:
         session, exit_delay = self.profile.session_ticks / 1000, self.profile.exit_ticks / 1000
         remaining = self.last_sent + session + exit_delay + 0.2 - self.clock()
         if remaining > 0:
@@ -444,7 +502,8 @@ class Bootloader:
         # only come from a new session whose identity reply was lost.
         reset_by = self.last_sent + (session + exit_delay) / self.MIN_CLOCK_RATE
         end = self.clock() + 2 * self.profile.startup_ticks / 1000
-        start = b"\x01\x00" + size.to_bytes(4, "big")
+        start = b"\x01\x00" + len(image).to_bytes(4, "big")
+        self._note(image, None)
         while self.clock() < end:
             self._send(0, b"\x01\x00")
             got = self._wait(self.PAIR_INTERVAL / 2, lambda kind, reply: self._is_identity(kind, reply)
@@ -585,13 +644,11 @@ def read_application_region(block, manifest: dict, *, supported: bool) -> bytes:
     """The application flash a snapshot keeps, read with block(start, end): the admitted image's size on an admitted
     bootloader, unless that isn't an admitted image, and otherwise the whole region, since an image Valve Oil doesn't
     know, such as another printer's, can be longer than the admitted one."""
-    size = manifest["thr"]["size"]
+    size = application_sizes(manifest)[-1]
     if not supported:
         return block(0x08008000, 0x08008000 + 0x18000)
     region = block(0x08008000, 0x08008000 + size)
-    try:
-        admitted_image(region, manifest)
-    except ValueError:
+    if image_in(region, manifest) is None:
         return region + block(0x08008000 + size, 0x08008000 + 0x18000)
     return region
 
@@ -608,11 +665,7 @@ def recognised_flash(flash: tuple[bytes, bytes], manifest: dict) -> bool:
     boot, region = flash
     if len(boot) != 0x8000 or digest(boot) not in thr_bootloaders.ADMITTED_BOOTLOADERS:
         return False
-    try:
-        admitted_image(region[:manifest["thr"]["size"]], manifest)
-    except ValueError:
-        return False
-    return True
+    return image_in(region, manifest) is not None
 
 
 def application_session(manifest: dict, *, reset: bool = False,
@@ -651,7 +704,7 @@ def application_session(manifest: dict, *, reset: bool = False,
                 lambda batch: read_flash(lambda start, end: read_bytes(reader, start, end, batch=batch), manifest),
                 lambda flash: recognised_flash(flash, manifest))
             supported = len(boot) == 0x8000 and digest(boot) in thr_bootloaders.ADMITTED_BOOTLOADERS
-            app = region[:manifest["thr"]["size"]]
+            app = image_in(region, manifest) or region[:manifest["thr"]["size"]]
             result["snapshot"] = boot, app, metadata, region
             if reset:
                 if not supported:
@@ -744,10 +797,18 @@ class Journal:
         self.written = None
 
     def packet(self, image_sha256: str, next_packet: int | None) -> None:
-        self.record = {"image_sha256": image_sha256, "next_packet": next_packet}
+        # Before the first erase a flash that can't keep its journal stops. After it, stopping would leave no application.
+        try:
+            self._write({"image_sha256": image_sha256, "next_packet": next_packet})
+        except OSError:
+            if not self.record:
+                raise
+        self.sent(force=True)
+
+    def _write(self, record) -> None:
         temporary = self.path.with_name(self.path.name + ".tmp")
         with os.fdopen(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as handle:
-            handle.write(json.dumps(self.record) + "\n")
+            handle.write(json.dumps(record) + "\n")
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temporary, self.path)
@@ -756,34 +817,37 @@ class Journal:
             os.fsync(directory)
         finally:
             os.close(directory)
-        self.sent(force=True)
+        self.record = record
 
     def sent(self, *, force: bool = False) -> None:
         if not force and self.written is not None and boot_elapsed() - self.written < self.SENT_INTERVAL:
             return
         self.written = boot_elapsed()
         temporary = self.sent_path.with_name(self.sent_path.name + ".tmp")
-        with os.fdopen(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as handle:
-            handle.write(json.dumps({"boot_id": boot_id(), "sent_at": self.written}) + "\n")
-        os.replace(temporary, self.sent_path)
+        with contextlib.suppress(OSError):
+            with os.fdopen(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as handle:
+                handle.write(json.dumps({"boot_id": boot_id(), "sent_at": self.written}) + "\n")
+            os.replace(temporary, self.sent_path)
 
 
 # How much later than its journal says a transfer may have last sent.
 JOURNAL_SLACK = Journal.SENT_INTERVAL + 0.1
 
 
+def load_journal(path: Path) -> dict:
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return record if isinstance(record, dict) else {}
+
+
 def read_journal(path: Path | None, images) -> tuple[tuple[bytes, int] | None, float | None]:
     """resume_point of the journal, and when the transfer last sent if it ran since the last boot (CLOCK_BOOTTIME,
     later by JOURNAL_SLACK)."""
-    def load(target):
-        try:
-            record = json.loads(target.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
-        return record if isinstance(record, dict) else {}
     if path is None:
         return None, None
-    record, sent = load(path), load(path.with_name(path.name + ".sent"))
+    record, sent = load_journal(path), load_journal(path.with_name(path.name + ".sent"))
     sent_at = sent.get("sent_at")
     if sent.get("boot_id") != boot_id() or boot_id() == "" or not isinstance(sent_at, (int, float)) \
             or isinstance(sent_at, bool):
@@ -794,11 +858,7 @@ def read_journal(path: Path | None, images) -> tuple[tuple[bytes, int] | None, f
 def journal_erased(path: Path | None, images) -> bool:
     """Whether the journal shows the application erased and not yet whole again: a start was acknowledged (the journal
     names a data packet) and not every data packet was."""
-    try:
-        record = json.loads(path.read_text(encoding="utf-8")) if path is not None else None
-    except (OSError, ValueError):
-        return False
-    return erased_point(record, images)
+    return path is not None and erased_point(load_journal(path), images)
 
 
 def erased_point(record, images) -> bool:
@@ -840,16 +900,22 @@ def read_catch(path: Path = CATCH) -> tuple[str, float, float] | None:
     return reply, reply_at, time.monotonic() - (boot_elapsed() - last_sent)
 
 
+def caught_seconds(profile) -> float:
+    """How long a bootloader the catch held, and nothing sent start to, takes at most to start the application. It
+    erases nothing first."""
+    return (profile.session_ticks + profile.exit_ticks) / 1000 / Bootloader.MIN_CLOCK_RATE + 3
+
+
 def run_rescue(image: bytes, backup: tuple[bytes, bytes], manifest: dict, output_dir: Path,
-               progress_path: Path | None, *, caught: tuple[str, float, float] | None = None) -> int:
-    """Finish an interrupted transfer, then read back the result into output_dir. Returns 0 when the THR holds image,
-    FELL_BACK when it holds another admitted application (QIDI's stock image, or one the transfer never replaced)."""
+               progress_path: Path | None, *, caught: tuple[str, float, float] | None = None,
+               mode: str = "finish") -> int:
+    """Finish a transfer as mode says (rescue_plan), then read back the result into output_dir. Returns 0 when the THR
+    holds image, FELL_BACK when it holds another admitted application (QIDI's stock image, or one the transfer never
+    replaced)."""
     import serial
 
     boot_backup, stock = backup
     profile = identify_bootloader(boot_backup)
-    if not profile.recoverable:
-        raise ValueError("Rescue is not validated for this bootloader")
     resume, sent_at = read_journal(progress_path, (image, stock))
     erased = journal_erased(progress_path, (image, stock))
     journal = Journal(progress_path) if progress_path is not None else None
@@ -880,27 +946,60 @@ def run_rescue(image: bytes, backup: tuple[bytes, bytes], manifest: dict, output
         print(json.dumps({"rescue": label, "application_sha256": value, "events": events}, indent=2))
         return 0 if value == digest(image) else FELL_BACK
 
+    if mode == KEEP:
+        time.sleep(caught_seconds(profile))
+        return read("application")
+    overwrite = mode == OVERWRITE
     # The journal's time, on the Bootloader's clock.
     last_sent = None if sent_at is None else time.monotonic() - (boot_elapsed() - sent_at)
-    result = bootloader(lambda client: client.rescue(image, stock, manifest, resume=resume, last_sent=last_sent,
-                                                     caught=caught, erased=erased))
+    result = bootloader(lambda client: client.overwrite(image, manifest, caught=caught) if overwrite else
+                        client.rescue(image, stock, manifest, resume=resume, last_sent=last_sent, caught=caught,
+                                      erased=erased))
     if result is None:
         try:
             # Nothing in a bootloader took the transfer; a running application is read as it is.
             return read("application")
         except (TimeoutError, OSError) as exc:
             events.append({"event": "no-application", "error": str(exc)})
-        result = bootloader(lambda client: client.rescue_quiet(image, stock, manifest,
-                                                               last_sent=heard.get("last_sent", last_sent)))
+        result = bootloader(lambda client: client.overwrite(image, manifest) if overwrite else
+                            client.rescue_quiet(image, stock, manifest, last_sent=heard.get("last_sent", last_sent)))
     if result is None:
         print(json.dumps({"rescued": False, "events": events}, indent=2))
         raise RecoveryFailed("No THR bootloader took the transfer; THR state is unknown")
-    # The bootloader hands over to the application within twelve seconds of its last packet.
-    time.sleep(12)
+    # The bootloader starts the application a second after it acknowledges end, and otherwise within twelve seconds.
+    time.sleep(2 if result["transfer_acknowledged"] else 12)
     return read("transferred")
 
 
 RESCUE_RESULT = "rescue-result.json"
+
+
+# What a rescue does. FINISH: finish the transfer the journal shows, or fall back to QIDI's image. OVERWRITE: write
+# QIDI's image over whatever the THR holds. KEEP: read the THR and write nothing.
+FINISH, OVERWRITE, KEEP = "finish", "overwrite", "keep"
+VERIFIED = "verified"  # the record's phase once the new image was read back
+UNSTARTED = "stopping_services"  # the record's phase until just before the first erase
+
+
+def rescue_plan(job: str, manifest: dict, journal: dict, *, verified: bool, at_boot: bool) -> tuple[str, str]:
+    """What the rescue of a record does, and the SHA-256 of the image it writes or expects.
+
+    job: the image the record's flash writes. journal: the transfer's (Journal), {} without one. verified: the image
+    was read back, so it answered.
+
+    An image that was written whole and not read back may never answer, and restarting the printer's computer doesn't
+    restart the THR. Only a power-on reaches its bootloader again, so QIDI's image goes back over it then. The same goes
+    for a start whose reply never came, since the journal can't tell what it erased, and for a flash that had already
+    gone back to QIDI's image, so an image that didn't answer isn't written again."""
+    if verified or not (journal or at_boot):
+        return KEEP, job  # without a journal nothing was erased
+    stock, target, packet = manifest["thr"]["stock_sha256"], journal.get("image_sha256"), journal.get("next_packet")
+    if target == stock or job != manifest["thr"]["patched_sha256"]:
+        job = stock  # or an earlier release's image, which this release doesn't write
+    if at_boot and target is not None and (target != job or packet is None
+                                           or packet * 1024 >= image_sizes(manifest)[job]):
+        return OVERWRITE, stock
+    return FINISH, job
 
 
 def rescue_from_record(args) -> int:
@@ -910,6 +1009,10 @@ def rescue_from_record(args) -> int:
     print(f"THR rescue started {boot_elapsed():.2f} s after the kernel", file=sys.stderr, flush=True)
     try:
         record = json.loads(args.record.read_text(encoding="utf-8"))
+        if record["phase"] == UNSTARTED:
+            # Nothing was sent to the bootloader. The catch may hold it, and Klipper starts after this.
+            time.sleep(max(caught_seconds(profile) for profile in thr_bootloaders.PROFILES.values()))
+            return 0
         job = record["rescue"]
         directory = Path(record["backup_directory"])
     except (OSError, ValueError, KeyError, TypeError) as exc:
@@ -918,11 +1021,18 @@ def rescue_from_record(args) -> int:
     readback = directory / f"rescue-{int(time.time())}-{os.getpid()}"
     code = 1
     try:
-        code = main(["rescue", "--image", job["image"], "--backup-dir", job["backup"], "--progress", job["progress"],
-                     "--output-dir", str(readback), "--manifest", job["manifest"], "--firmware", job["firmware"],
+        stock = Path(job["backup"]) / "application.bin"
+        # An earlier release's record names a manifest this one doesn't have.
+        name, manifest = manifest_for_stock(digest(stock.read_bytes()))
+        mode, wanted = rescue_plan(digest(Path(job["image"]).read_bytes()), manifest, load_journal(Path(job["progress"])),
+                                   verified=record.get("phase") == VERIFIED, at_boot=args.at_boot)
+        image = stock if wanted == manifest["thr"]["stock_sha256"] else Path(job["image"])
+        print(f"THR rescue: {mode} {wanted[:8]}", file=sys.stderr, flush=True)
+        code = main(["rescue", "--image", str(image), "--backup-dir", job["backup"], "--progress", job["progress"],
+                     "--output-dir", str(readback), "--manifest", name, "--firmware", job["firmware"], "--mode", mode,
                      *(["--printer-idle-confirmed"] if args.printer_idle_confirmed else []),
                      *(["--at-boot"] if args.at_boot else [])])
-    except (KeyError, TypeError) as exc:
+    except (OSError, ValueError, KeyError, TypeError) as exc:
         print(f"THR operation failed: incomplete THR record: {exc}", file=sys.stderr)
     finally:
         result = {"exit": code, "readback": str(readback), "at": time.time()}
@@ -945,8 +1055,6 @@ def main(argv=None) -> int:
     parser.add_argument("--printer-idle-confirmed", action="store_true")
     parser.add_argument("--reset", action="store_true", help="read and admit the running application before THR reset")
     parser.add_argument("--confirm-write", action="store_true", help="allow application erase and programming")
-    parser.add_argument("--recover-to-stock", action="store_true",
-                        help="on a failed exchange, resume, or program the backup's stock application")
     parser.add_argument("--firmware", help="the printer's target QIDI firmware; transfer then programs only the image "
                                            "pinned for it or QIDI's stock image")
     parser.add_argument("--progress", type=Path, help="transfer and rescue: the transfer's journal (Journal), which "
@@ -956,6 +1064,9 @@ def main(argv=None) -> int:
     parser.add_argument("--record", type=Path, help="rescue: take the image, backup, journal, manifest, and target "
                                                    "firmware from the installer's pending THR record, and write the "
                                                    "outcome beside its backups (RESCUE_RESULT)")
+    parser.add_argument("--mode", default=FINISH, choices=(FINISH, OVERWRITE, KEEP),
+                        help="rescue: finish the transfer (default), write the backup's stock image over whatever the THR "
+                             "holds once its bootloader is proved to be held, or only read the THR (what --record picks)")
     parser.add_argument("--manifest", default=MANIFEST.name, choices=MANIFESTS,
                         help="THR manifest in firmware/ for the printer's THR image (default: Max 4 and Plus 5)")
     args = parser.parse_args(argv)
@@ -966,8 +1077,6 @@ def main(argv=None) -> int:
         return rescue_from_record(args)
     try:
         manifest = json.loads((FIRMWARE / args.manifest).read_text(encoding="utf-8"))
-        if args.recover_to_stock and args.operation != "transfer":
-            raise ValueError("--recover-to-stock is only used by transfer")
         if args.reset and args.operation not in ("probe", "transfer"):
             raise ValueError("--reset is only used by probe or transfer")
         if args.confirm_write and args.operation != "transfer":
@@ -978,6 +1087,8 @@ def main(argv=None) -> int:
             raise ValueError("--progress is only used by transfer or rescue")
         if args.original_backup_dir is not None and args.operation != "verify":
             raise ValueError("--original-backup-dir is only used by verify")
+        if args.mode != FINISH and args.operation != "rescue":
+            raise ValueError("--mode is only used by rescue")
         image = None
         writes = args.operation in ("transfer", "rescue")
         if args.operation in ("transfer", "verify", "rescue"):
@@ -1006,10 +1117,8 @@ def main(argv=None) -> int:
             backup = load_backup(args.backup_dir, manifest)
             if digest(backup[1]) != manifest["thr"]["stock_sha256"]:
                 raise ValueError("Keep an admitted stock application as the recovery backup")
-            if args.recover_to_stock and not identify_bootloader(backup[0]).recoverable:
-                raise ValueError("Transfer recovery is not validated for this bootloader")
-        if args.operation == "rescue" and not identify_bootloader(backup[0]).recoverable:
-            raise ValueError("Rescue is not validated for this bootloader")
+        if args.mode == OVERWRITE and digest(image) != manifest["thr"]["stock_sha256"]:
+            raise ValueError("--mode overwrite writes only the stock application")
         if args.operation in ("snapshot", "rescue"):
             if args.output_dir is None or args.output_dir.exists() or args.output_dir.is_symlink():
                 raise ValueError(args.operation.capitalize() + " needs a new --output-dir")
@@ -1033,7 +1142,7 @@ def main(argv=None) -> int:
         if args.operation == "rescue":
             with terminal_signals_ignored():
                 return run_rescue(image, backup, manifest, args.output_dir, args.progress,
-                                  caught=read_catch() if args.at_boot else None)
+                                  caught=read_catch() if args.at_boot else None, mode=args.mode)
         # From the reset to the end of the transfer.
         with terminal_signals_ignored():
             profile = identify_bootloader(backup[0])
@@ -1044,21 +1153,20 @@ def main(argv=None) -> int:
             with serial.Serial(DEVICE, 115200, timeout=0.05, write_timeout=2, exclusive=True) as port:
                 client = Bootloader(port, profile, journal=Journal(args.progress) if args.progress else None)
                 if args.operation == "probe":
-                    reply = client.probe()
-                    print(json.dumps({"bootloader_reply": reply.hex(), "erase_requested": False}, indent=2))
-                elif args.recover_to_stock:
+                    print(json.dumps({"bootloader_answered": client._identity_probe(1.5), "erase_requested": False}, indent=2))
+                else:
                     try:
                         result = client.transfer_recovering(image, backup[1], manifest)
                     except RecoveryFailed:
                         print(json.dumps({"recovered": False, "events": client.events}, indent=2))
                         raise
                     print(json.dumps(result, indent=2))
-                else:
-                    print(json.dumps(client.transfer(image, manifest), indent=2))
             print("Keep services stopped until the application returns; use snapshot and verify for readback.", file=sys.stderr)
-            if args.recover_to_stock and result["fell_back"]:
+            if args.operation == "probe":
+                return 0
+            if result["fell_back"]:
                 return FELL_BACK
-            if args.recover_to_stock and not result["transfer_acknowledged"]:
+            if not result["transfer_acknowledged"]:
                 return END_UNCONFIRMED
             return 0
     except Exception as exc:

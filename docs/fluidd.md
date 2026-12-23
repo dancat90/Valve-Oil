@@ -25,7 +25,13 @@ If the installer doesn't recognize the printer's web server configuration, the c
 
 ## Restart the touchscreen app
 
-If the touchscreen freezes, restart it from Fluidd without SSH. Open Fluidd's power menu: `qidi-client`, QIDI's touchscreen app, is listed under services with **Restart**, **Stop**, and **Start**. **Stop** leaves the touchscreen off until you start it again or the printer reboots. While the [VO screen](vo-screen.md) is installed, **Start** and **Restart** on `qidi-client` leave QIDI's app stopped and the VO screen on the touchscreen.
+If the touchscreen freezes, restart the [VO screen](vo-screen.md), the app on it. Click **Restart** on `vo-screen` in Valve Oil UI's **System → Services**, or in the services list of Fluidd's power menu. Or, over SSH, run:
+
+```bash
+sudo systemctl restart vo-screen
+```
+
+A print carries on while it restarts. On the Q2, leave out `sudo` ([why](install.md#the-qidi-password)). Restarting the printer works too, once no print is running. When the touchscreen says **The VO screen stopped**, use [**Try again**](vo-screen.md#if-the-vo-screen-keeps-stopping) in Valve Oil UI instead.
 
 ## Add-ons
 

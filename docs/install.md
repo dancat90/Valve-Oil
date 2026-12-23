@@ -71,9 +71,9 @@ While an install or update has Klipper stopped, the touchscreen shows Valve Oil'
 
 An install restarts Klipper once the printer is idle, without asking. If a print or a heater has started by then, it leaves Klipper alone and says so.
 
-At the end, without asking, it flashes [Valve Oil's board firmware](firmware.md) to each board that doesn't have it yet: the THR, the Max 4's mainboard, and each USB Box. Klipper and the touchscreen stop for a minute or two while it does. Keep the printer and every Box powered on until the installer finishes. **After the THR is flashed, open [Tune → Full calibration](valve-oil-ui.md) in Valve Oil UI or [Settings → Calibration](vo-screen.md#full-calibration) on the VO screen. Run its steps in order, from input shaper to the print Z offset.**
+At the end, without asking, it flashes [Valve Oil's board firmware](firmware.md) to each board that doesn't have it yet: the THR, the Max 4's mainboard, and each USB Box. Klipper and the touchscreen stop for a minute or two while it does. Keep the printer and every Box powered on until the installer finishes. **After a new install, or whenever the installer says to calibrate, open [Tune → Full calibration](valve-oil-ui.md) in Valve Oil UI or [Settings → Calibration](vo-screen.md#full-calibration) on the VO screen. Run its steps in order, from input shaper to the print Z offset.**
 
-While Valve Oil is installed, the touchscreen no longer offers QIDI's online firmware updates. Valve Oil delivers them instead. See [QIDI's own firmware updates](#qidis-own-firmware-updates).
+While Valve Oil is installed, the touchscreen doesn't offer QIDI's firmware updates. Valve Oil delivers them instead. See [QIDI's own firmware updates](#qidis-own-firmware-updates).
 
 After installing, the printer's address opens [Valve Oil UI](valve-oil-ui.md), and Fluidd is at `http://<your printer's ip>/fluidd/`.
 
@@ -109,19 +109,18 @@ Every install and update applies these. Each release is tested with them on. Uni
 - A fix for a broken QIDI boot service that left the printer's storage in slow synchronous mode.
 - Compressed swap in memory ([zram](#zram-swap)), so the printer doesn't run out of memory.
 - The CPU at full speed, so Klipper's short bursts of work don't start slowed down.
-- Still images instead of animations on the touchscreen.
 
 When an install turns on zram, the CPU setting, the service priorities, or the storage fix, the printer reboots by itself a few seconds after the install finishes, to confirm they start at boot. It never reboots while a print is running or paused or a heater is on. If the install left Klipper not ready, it says `The printer was not restarted:` and why, and the reboot waits for the next install. An automatic update reboots only once the printer has been idle for 10 minutes.
 
 ### The files the printer starts from
 
-QIDI's touchscreen app can leave the printer unable to boot. On a printer without the `mkfs.fat` formatting tool, **Format External Storage** unpacks QIDI's own copy of `dosfstools` over the system and replaces the `/sbin` link with a folder. The printer keeps running, but the next time it starts it stops at the boot logo, with no network, SSH, or ADB. If yours is already stuck there, see [Recovering a printer that won't boot](recovering-an-unbootable-printer.md).
+QIDI's touchscreen app, which runs before Valve Oil is installed and after it's uninstalled, can leave the printer unable to boot. On a printer without the `mkfs.fat` formatting tool, **Format External Storage** unpacks QIDI's own copy of `dosfstools` over the system and replaces the `/sbin` link with a folder. The printer keeps running, but the next time it starts it stops at the boot logo, with no network, SSH, or ADB. If yours is already stuck there, see [Recovering a printer that won't boot](recovering-an-unbootable-printer.md).
 
 Every install and update checks for this first:
 
 - When a folder has replaced `/sbin`, `/bin`, or `/lib`, the installer repairs it and says `Repaired /sbin` in its log.
 - When it finds damage it can't repair, it installs nothing and says what it found. **Don't restart or switch off the printer then.** Follow [Recovering a printer that won't boot](recovering-an-unbootable-printer.md).
-- When `dosfstools` isn't properly installed, the installer installs QIDI's package for it, so the touchscreen app never unpacks it again.
+- When `dosfstools` isn't properly installed, the installer installs QIDI's package for it, so QIDI's app never unpacks it again, even after an uninstall.
 
 Uninstall keeps both. No reboot Valve Oil starts goes ahead while the printer wouldn't start again. It says `The printer was not restarted, because it wouldn't start again:` and what it found. Running the installer repairs it.
 
@@ -157,13 +156,15 @@ A new password protects SSH logins and `sudo`. Programs already running on the p
 
 On the Q2, QIDI's system doesn't let `qidi` use `sudo`, but its second account, `mks`, may. There the installer and Valve Oil's scripts run over SSH as `qidi` and reach root through `mks`, as `su mks -c 'sudo …'`, with QIDI's default `mks` password, `makerbase`. On a Q2 whose `mks` password has been changed, they ask for it once: `Enter the password of the mks account to continue:`. The reboot Valve Oil schedules after an install or update needs no password, as on the other printers. Commands in these pages and in Valve Oil's messages that start with `sudo` are refused for `qidi` on the Q2. There `systemctl start`, `restart`, and `reboot` work without `sudo`, and anything else runs as `su mks -c 'sudo …'`.
 
-### What QIDI's touchscreen app still does
+<a id="what-qidis-touchscreen-app-still-does"></a>
 
-QIDI's touchscreen app does much more than draw the screen, and two programs doing one job get in each other's way, as the app did with `box.cfg`. So Valve Oil does the app's background work on the printer and its network itself, and the app no longer does it. Its work with QIDI's cloud is done by nothing: Valve Oil [keeps the printer off QIDI's servers](settings.md#qidis-cloud). The app still draws the screen and does everything you do on it, including the offer to resume a print after a power cut. Its account screen shows **LAN Only Mode**.
+### What Valve Oil does in place of QIDI's app
 
-Valve Oil now:
+QIDI's touchscreen app did much more than draw the screen. It doesn't run while Valve Oil is installed. The [VO screen](vo-screen.md) draws the screen, and Valve Oil does the app's background work on the printer and its network. Nothing does its work with QIDI's cloud, since Valve Oil [keeps the printer off QIDI's servers](settings.md#qidis-cloud).
 
-- **Records each print's progress** for resuming after a power cut, as the app did, so the touchscreen's resume offer and QIDI's resume work as before.
+Valve Oil:
+
+- **Records each print's progress** for resuming after a power cut, as the app did, so the VO screen and Valve Oil UI can [offer to resume it](valve-oil-ui.md#resuming-after-a-power-cut).
 - **Restarts Klipper after a lost connection to a board,** a heater that didn't heat at the expected rate, or a full move queue, past the print's first layer, and resumes a print that was printing, as the app did. A paused print isn't resumed. The touchscreen and Valve Oil UI offer to resume it, as after a power cut, so nothing moves or heats until you choose. When the restart ends with `Failed automated reset of MCU`, as when a Box's USB link dropped without the Box losing power, Valve Oil restarts Klipper's firmware once more, which the app didn't.
 - **Mounts USB drives** at `USB` in the file list, with the app's settings, and unmounts them when they're removed. QIDI's other USB mounter, which mounted a drive again each time the system saw it, is switched off.
 - **Keeps `MCU_ID.cfg` naming the mainboard,** and removes `SAVE_CONFIG`'s `printer-*.cfg` backups, at startup and when the mainboard connects, as the app did.
@@ -172,9 +173,9 @@ Valve Oil now:
 - **Writes the thumbnails of `.gcode.3mf` prints** that Fluidd, Valve Oil UI, and the touchscreen show, and removes them with their file.
 - **Announces the printer on the network,** so QIDI Studio finds it.
 
-The touchscreen app also no longer reports the printer to QIDI's cloud, checks QIDI's servers for firmware updates, starts QIDI's P2P remote access, pauses a print for QIDI's AI detection, or runs `ntpdate`, which isn't installed on the Max 4, Plus 5, and Smart 5. Nothing pauses for AI detection, since Valve Oil [keeps it off](settings.md#qidis-ai-detection).
+Nothing pauses a print for QIDI's AI detection, since Valve Oil [keeps it off](settings.md#qidis-ai-detection).
 
-Uninstall puts QIDI's app back, which takes all of it back. Valve Oil's side logs to `journalctl -u vo-qidi-agent`.
+Uninstall gives the touchscreen back to QIDI's app, which does all of it again. Valve Oil's side logs to `journalctl -u vo-qidi-agent`.
 
 ## Slicer start G-code
 
@@ -235,9 +236,11 @@ Valve Oil's own changes aren't counted as yours, and the install that follows se
 
 ### QIDI's own firmware updates
 
-While Valve Oil is installed, the touchscreen doesn't offer QIDI's online firmware updates, so a QIDI update can't remove Valve Oil or move the printer to firmware Valve Oil doesn't support yet. The touchscreen's **Update** for single boards, such as the closed-loop motor drivers, still works. This applies to the touchscreen apps Valve Oil has reviewed: Max 4 `01.01.07.01` and `01.01.07.02`, Plus 5 `01.01.02.01` and `01.01.02.02`, Smart 5 `01.01.02.01`, Q2 `01.01.03.04`, and Q2C `01.01.03.04`. Uninstalling Valve Oil brings QIDI's online updates back.
+While Valve Oil is installed, the touchscreen doesn't offer QIDI's firmware updates, online or from a USB drive, so a QIDI update can't remove Valve Oil or move the printer to firmware Valve Oil doesn't support yet. A USB drive with QIDI's package, or a `QD_Mandatory_Update.zip` file, does nothing. Valve Oil's own [USB drive](#install-from-a-usb-drive) still installs, from the VO screen's **Settings → Updates**.
 
-An update from a USB drive, or from a `QD_Mandatory_Update.zip` file, still installs QIDI's package. It's the way back onto a printer that can no longer be reached over the network. It removes much of Valve Oil, so run the install command again afterwards. Valve Oil keeps its record of what it changed outside the config folder, so a later [uninstall](#uninstall) still undoes everything.
+To install a QIDI package yourself, [uninstall](#uninstall) Valve Oil first, which gives the touchscreen back to QIDI's app and brings QIDI's updates back.
+
+If the printer can no longer be reached over the network, join it to one from the VO screen's **Settings → Network**, or use [ADB](#adb) over the USB-C port of the board inside the printer.
 
 ### Automatic updates
 
@@ -299,7 +302,7 @@ Or fetch the latest installer and uninstall with it:
 /bin/bash -c "$(curl -fsSL https://github.com/thelegendtubaguy/valve-oil/releases/latest/download/install-latest.sh)" -- --uninstall
 ```
 
-Valve Oil UI's [Updates](valve-oil-ui.md#updates) screen also has **Uninstall**, which runs the same uninstall without the questions. It undoes the OS optimizations unless you turn that off, and restarts the printer if that needs it.
+Valve Oil UI's [Updates](valve-oil-ui.md#updates) screen and the touchscreen's **Settings → Updates** also have **Uninstall**, which runs the same uninstall without the installer's questions. Hold **Yes, Uninstall** until it fills to start it. It undoes the OS optimizations unless you turn that off, and restarts the printer if that needs it.
 
 Uninstall puts back everything an install changed in QIDI's own files, including QIDI's Fluidd, Moonraker and Klipper files, and touchscreen app, so the touchscreen offers QIDI's firmware updates again. It removes the [VO screen](vo-screen.md) and gives the touchscreen back to QIDI's app. It turns automatic updates off, and puts back the [time zone](settings.md#time-zone) the printer had before Valve Oil set it. It asks whether to also undo the [OS optimizations](#os-optimizations) (`--keep-system-optimizations` keeps them without asking), and whether to restart the printer when that needs it (`--reboot-host` answers yes). Every question comes before anything is removed. Files you changed after installing are left alone and listed. Uninstall leaves the `~/valve-oil` folder it runs from, Valve Oil's cache in `~/.cache/valve-oil`, Valve Oil's settings in `saved_variables.cfg`, and the record that the probe's Z offset was checked.
 

@@ -8,6 +8,7 @@ import io
 import json
 import os
 import pwd
+import re
 import shlex
 import shutil
 import socket
@@ -501,6 +502,35 @@ class SourcePatchLifecycleMatrixTests(unittest.TestCase):
                                 "#*# [bed_mesh default]\n#*# version = 1\n")
         self.assertTrue(results.is_file())
 
+    def test_uninstall_puts_the_nozzle_back_on_pid(self):
+        # QIDI's Klipper doesn't start on MPC or on an option it doesn't know. MPC_CALIBRATE's values are in the
+        # SAVE_CONFIG block, and the operator's heater_power in the section itself.
+        printer_root, paths, _ = self._fixture("01.01.02.01", source_variant="sync-reset")
+        self._run_install(paths)
+        cfg = printer_root / "config/printer.cfg"
+        text = cfg.read_bytes().decode("utf-8").replace("\r\n", "\n")
+        before = text
+        text = re.sub(r"(?m)^(control *: *pid.*)$", r"#\1", text, count=1)
+        text = text.replace("[extruder]\n", "[extruder]\nheater_power: 60\n", 1)
+        self.assertNotEqual(text, before)
+        text = (text.rstrip("\n") + "\n#*#\n#*# [extruder]\n#*# control = mpc\n#*# heater_power = 60.0\n"
+                "#*# heater_power_drop = 0.00140\n"
+                "#*# block_heat_capacity = 11.3000\n#*# metal_heat_capacity = 5.8100\n#*# metal_transfer = 1.2700\n"
+                "#*# sensor_responsiveness = 0.5170\n#*# ambient_transfer = 0.06850\n"
+                "#*# fan_ambient_transfer = 0.06850, 0.07900, 0.08950\n")
+        cfg.write_bytes(text.replace("\n", "\r\n").encode())
+
+        run_uninstall(paths, self.manifest, self.compatibility, PlainReporter(io.StringIO()),
+                      input_stream=io.StringIO("Y\n"), urlopen=self._fixture_urlopen(printer_root))
+
+        body, block = cfg.read_bytes().decode("utf-8").replace("\r\n", "\n").split(klipper_cfg.AUTOSAVE_HEADER)
+        self.assertTrue(block.endswith("#*# [extruder]\n#*# control = pid\n"), block)
+        extruder = body.split("[extruder]\n", 1)[1].split("\n[", 1)[0]
+        self.assertIn("pid_Kp", extruder)
+        for option in ("heater_power", "block_heat_capacity", "metal_heat_capacity", "metal_transfer", "sensor_responsiveness",
+                       "ambient_transfer"):
+            self.assertNotIn(option, body + block)
+
     def test_q2_firmware_is_identified_by_its_soc_file_name(self):
         for key in Q2_FIRMWARES:
             with self.subTest(firmware=key):
@@ -711,10 +741,10 @@ class SourcePatchLifecycleMatrixTests(unittest.TestCase):
         installed = set(os.listdir(config / "vo-macros"))
         common = {path.name for path in (REPO_ROOT / "installer" / self.manifest.managed_tree.source).iterdir()}
         self.assertEqual(common - installed, set())
-        # The touchscreen's unload and load home only X and Y.
-        for name, section in (("filament.cfg", "gcode_macro M603"), ("stock_compat.cfg", "gcode_macro M604")):
+        # The unload and load home only X and Y.
+        for section in ("gcode_macro M603", "gcode_macro M604"):
             with self.subTest(section=section):
-                text = (config / "vo-macros" / name).read_text(encoding="utf-8")
+                text = (config / "vo-macros/filament.cfg").read_text(encoding="utf-8")
                 self.assertNotIn("_CG28", klipper_cfg.resolve_unique_section(text, section).text)
         self.assertLessEqual({"box_rfid.cfg", "box485_monitor.cfg", "macro_status.cfg", "spoolman.cfg",
                               "klipper_fixes.cfg", "klipper_health.cfg",

@@ -71,6 +71,10 @@
       "label": "ファイルとエディター",
       "sub": "並べ替え、ドラッグ＆ドロップ、エディター"
     },
+    "share": {
+      "label": "ネットワーク共有",
+      "sub": "サーバー上の印刷ファイル"
+    },
     "gcode_preview": {
       "label": "G-code プレビュー",
       "sub": "線の太さ、反転、自動読み込み"
@@ -78,6 +82,10 @@
     "timelapse": {
       "label": "タイムラプス",
       "sub": "カメラ、パーキング、レンダリング"
+    },
+    "notifications": {
+      "label": "通知",
+      "sub": "印刷に関するメッセージ"
     },
     "addons": {
       "label": "アドオン",
@@ -299,6 +307,39 @@
     "updates": "Valve Oil のアップデート",
     "github": "GitHub の Valve Oil",
     "open_fluidd": "Fluidd を開く"
+  },
+  "notifications": {
+    "title": "通知",
+    "add": "サービスを追加",
+    "empty": "ntfy、Discord、Telegram などのサービスを追加すると、印刷に関するメッセージが届きます。",
+    "choose": "サービスを選択",
+    "change": "変更",
+    "guide": "設定方法",
+    "by_link": "リンク",
+    "by_details": "詳細",
+    "link_from": "{{service}} のリンク",
+    "apprise_address": "Apprise アドレス",
+    "optional": "任意",
+    "encrypted": "暗号化接続",
+    "events": "通知するタイミング",
+    "photo": "カメラの写真を送信",
+    "test": "テストを送信",
+    "test_sent": "{{name}} にテストを送信しました",
+    "last_failed": "前回のメッセージは送信できませんでした。{{error}}",
+    "remove_confirm": "{{service}} にはこのプリンターからのメッセージが届かなくなります。",
+    "fields_missing": "未入力: {{fields}}",
+    "fields_apart": "これらの項目は一緒に使えません。使わない項目を消してください。",
+    "address_missing": "アドレスを入力してください。",
+    "name_missing": "名前を入力してください。",
+    "no_answer": "プリンターの通知サービスが応答しませんでした。",
+    "event": {
+      "attention": "印刷に対応が必要なとき",
+      "finished": "印刷が完了したとき",
+      "failed": "印刷が失敗したとき、または Klipper が停止したとき",
+      "started": "印刷を開始したとき",
+      "cancelled": "印刷がキャンセルされたとき",
+      "resumed": "印刷を再開したとき"
+    }
   },
   "addons": {
     "title": "アドオン",
@@ -641,6 +682,9 @@
     "vo_bed_mesh_min": "ベッドメッシュの最小",
     "vo_bed_mesh_max": "ベッドメッシュの最大",
     "vo_bed_mesh_probe_count": "ベッドメッシュの測定点数",
+    "vo_measure_z_offset": "印刷のたびに Z オフセットを測定",
+    "vo_measure_z_offset_sub": "スライサーに Valve Oil の開始 G-code が必要です。",
+    "vo_measure_z_offset_pause": "Z オフセットを測定できないときは一時停止",
     "vo_keep_loaded_between_prints": "印刷後も Box のフィラメントをロードしたままにする",
     "vo_motors_off_minutes": "待機中にモーターをオフ",
     "vo_motors_off_minutes_sub": "印刷の実行中または一時停止中を除きます。",
@@ -700,5 +744,16 @@
     "more_named": "{{name}}について",
     "unit_s": "秒",
     "unit_h": "時間"
+  },
+  "share": {
+    "title": "ネットワーク共有",
+    "kind": "種類",
+    "server": "サーバー",
+    "folder": "フォルダー",
+    "user": "ユーザー名",
+    "password": "パスワード",
+    "saved": "ネットワーク共有を設定しました",
+    "remove_title": "ネットワーク共有を削除しますか？",
+    "remove_body": "コピー済みのファイルはプリンターに残ります。"
   }
 }

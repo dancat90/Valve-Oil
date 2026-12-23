@@ -47,7 +47,7 @@ The Q2C is a Q2 without the chamber heater. Where these pages say Q2, they mean 
 4. In OrcaSlicer 2.4.0 or later, subscribe to the [OrcaCloud bundle](https://cloud.orcaslicer.com/b/49f26b9c2101). For QIDI Studio or older Orca, [copy the start G-code by hand](docs/install.md#slicer-start-g-code).
 5. Slice using your printer's Valve Oil profile, such as `Qidi X-Max 4 0.4 nozzle - Valve Oil`. Optionally, make a copy and customize it.
 
-Before changing anything, the installer reads the printer's boards, which stops Klipper and the touchscreen for a few minutes, and refuses a new install on a board it doesn't support yet. At the end, without asking, it flashes [Valve Oil's board firmware](docs/firmware.md) to the toolhead board, the Max 4's mainboard, and each USB QIDI Box. **After the toolhead board is flashed, run input shaper calibration before bed leveling or printing.** On an older QIDI firmware, it offers to [update the QIDI firmware](docs/install.md#qidi-firmware-updates) first. While Valve Oil is installed, the touchscreen no longer installs QIDI's firmware updates; Valve Oil delivers them. On the Q2 as well, QIDI's online updates are hidden on the touchscreen.
+Before changing anything, the installer reads the printer's boards, which stops Klipper and the touchscreen for a few minutes, and refuses a new install on a board it doesn't support yet. At the end, without asking, it flashes [Valve Oil's board firmware](docs/firmware.md) to the toolhead board, the Max 4's mainboard, and each USB QIDI Box. **After the toolhead board is flashed, run input shaper calibration before bed leveling or printing.** On an older QIDI firmware, it offers to [update the QIDI firmware](docs/install.md#qidi-firmware-updates) first. While Valve Oil is installed, the touchscreen doesn't offer QIDI's firmware updates. Valve Oil delivers them.
 
 No computer handy? [Install from a USB drive](docs/install.md#install-from-a-usb-drive) on the printer's touchscreen instead.
 
@@ -73,7 +73,7 @@ No computer handy? [Install from a USB drive](docs/install.md#install-from-a-usb
 - Cut, unload, and eject filament without heating the nozzle.
 - Box heater control from Fluidd, and Box processor temperatures.
 - Edit QIDI's filament list from Fluidd, including brands such as Bambu, Overture, and Polymaker.
-- Read Anycubic, Elegoo, Bambu Lab, Creality, TigerTag, OpenTag3D, and OpenSpool spool tags, with Anycubic's, Elegoo's, Bambu Lab's, and Creality's filaments in QIDI's list, and [write your own spool tags](docs/qidi-box.md#writing-spool-tags).
+- Read Anycubic, Elegoo, Bambu Lab, Creality, TigerTag, OpenTag3D, OpenSpool, and Snapmaker spool tags, with Anycubic's, Elegoo's, Bambu Lab's, Creality's, and Snapmaker's filaments in QIDI's list, and [write your own spool tags](docs/qidi-box.md#writing-spool-tags).
 - Read the external spool's tag on a [USB NFC reader](docs/usb-tag-reader.md), from [Valve Tag](https://github.com/brandonblock/valve-tag).
 
 [QIDI Box →](docs/qidi-box.md)
@@ -85,7 +85,7 @@ No computer handy? [Install from a USB drive](docs/install.md#install-from-a-usb
 
 ### Current Fluidd
 - [This project's build of current Fluidd](https://github.com/thelegendtubaguy/fluidd), replacing the old Fluidd QIDI ships (1.30.5 on the Max 4), which QIDI no longer updates. Your settings carry over.
-- A redesigned QIDI Box card, a live view of the touchscreen, and a restart button for a frozen touchscreen.
+- A redesigned QIDI Box card and a live view of the touchscreen.
 
 [Installing and undoing it →](docs/fluidd.md)
 
@@ -98,6 +98,16 @@ No computer handy? [Install from a USB drive](docs/install.md#install-from-a-usb
 - This project's own web interface, the page that opens at `http://<your printer's ip>/`, in Valve Oil's look, with everything Fluidd does on these printers plus Valve Oil's updates, in English, French, Spanish, Hungarian, Japanese, Russian, or Simplified Chinese. Fluidd is at `http://<your printer's ip>/fluidd/`.
 
 [Valve Oil UI →](docs/valve-oil-ui.md)
+
+### Notifications
+- Messages when a print finishes, fails, or needs you, through ntfy, Discord, Telegram, Pushover, email, Home Assistant, or any other service [Apprise](https://appriseit.com/) knows.
+
+[Notifications →](docs/notifications.md)
+
+### Network shares
+- Print files from a folder on a NAS or computer, over SMB, NFS, or FTP. The printer copies the file before it prints.
+
+[Network shares →](docs/network-shares.md)
 
 ### Newer Klipper
 - Upstream Klipper v0.14 with QIDI's changes, run in place of QIDI's Klipper, which uninstalling puts back.

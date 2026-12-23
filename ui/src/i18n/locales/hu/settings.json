@@ -71,6 +71,10 @@
       "label": "Fájlok és szerkesztő",
       "sub": "Rendezés, húzás, szerkesztő"
     },
+    "share": {
+      "label": "Hálózati megosztás",
+      "sub": "Nyomtatási fájlok egy szerveren"
+    },
     "gcode_preview": {
       "label": "G-kód előnézet",
       "sub": "Vonalszélesség, tükrözés, betöltés"
@@ -78,6 +82,10 @@
     "timelapse": {
       "label": "Timelapse",
       "sub": "Kamera, parkolás, videókészítés"
+    },
+    "notifications": {
+      "label": "Értesítések",
+      "sub": "Üzenetek a nyomtatásokról"
     },
     "addons": {
       "label": "Bővítmények",
@@ -299,6 +307,39 @@
     "updates": "Valve Oil-frissítések",
     "github": "Valve Oil a GitHubon",
     "open_fluidd": "Fluidd megnyitása"
+  },
+  "notifications": {
+    "title": "Értesítések",
+    "add": "Szolgáltatás hozzáadása",
+    "empty": "Adj hozzá egy szolgáltatást, például ntfy-t, Discordot vagy Telegramot, hogy üzenetet kapj a nyomtatásaidról.",
+    "choose": "Válassz szolgáltatást",
+    "change": "Módosítás",
+    "guide": "Beállítási útmutató",
+    "by_link": "Hivatkozás",
+    "by_details": "Adatok",
+    "link_from": "{{service}} hivatkozása",
+    "apprise_address": "Apprise-cím",
+    "optional": "Nem kötelező",
+    "encrypted": "Titkosított kapcsolat",
+    "events": "Értesítés, amikor",
+    "photo": "Kamerakép küldése",
+    "test": "Teszt küldése",
+    "test_sent": "Teszt elküldve ide: {{name}}",
+    "last_failed": "Az utolsó üzenet nem ment el. {{error}}",
+    "remove_confirm": "A(z) {{service}} nem kap több üzenetet ettől a nyomtatótól.",
+    "fields_missing": "Még szükséges: {{fields}}",
+    "fields_apart": "Ezek a mezők nem használhatók együtt. Töröld, amelyik nem kell.",
+    "address_missing": "Add meg a címet.",
+    "name_missing": "Adj meg egy nevet.",
+    "no_answer": "A nyomtató értesítési szolgáltatása nem válaszolt.",
+    "event": {
+      "attention": "A nyomtatás rád vár",
+      "finished": "A nyomtatás elkészült",
+      "failed": "A nyomtatás hibával leállt, vagy a Klipper leállt",
+      "started": "A nyomtatás elindult",
+      "cancelled": "A nyomtatást megszakították",
+      "resumed": "A nyomtatás folytatódik"
+    }
   },
   "addons": {
     "title": "Bővítmények",
@@ -641,6 +682,9 @@
     "vo_bed_mesh_min": "Asztaltérkép minimuma",
     "vo_bed_mesh_max": "Asztaltérkép maximuma",
     "vo_bed_mesh_probe_count": "Asztaltérkép mérési pontjai",
+    "vo_measure_z_offset": "Z-eltolás mérése minden nyomtatás előtt",
+    "vo_measure_z_offset_sub": "A Valve Oil indító G-code-ja kell hozzá a szeletelőben.",
+    "vo_measure_z_offset_pause": "Szünet, ha a Z-eltolás nem mérhető",
     "vo_keep_loaded_between_prints": "A Box szála nyomtatás után maradjon betöltve",
     "vo_motors_off_minutes": "Motorok kikapcsolása tétlenül",
     "vo_motors_off_minutes_sub": "Kivéve, ha nyomtatás fut vagy szünetel.",
@@ -700,5 +744,16 @@
     "more_named": "Mire való a(z) {{name}}?",
     "unit_s": "mp",
     "unit_h": "ó"
+  },
+  "share": {
+    "title": "Hálózati megosztás",
+    "kind": "Típus",
+    "server": "Szerver",
+    "folder": "Mappa",
+    "user": "Felhasználónév",
+    "password": "Jelszó",
+    "saved": "A hálózati megosztás beállítva",
+    "remove_title": "Eltávolítod a hálózati megosztást?",
+    "remove_body": "A róla másolt fájlok a nyomtatón maradnak."
   }
 }

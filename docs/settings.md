@@ -21,6 +21,8 @@ Set with `SAVE_VARIABLE VARIABLE=<name> VALUE=<value>`. They survive restarts an
 | [`vo_bed_mesh_min`](print-start.md#bed-mesh-area-and-probe-points) | Unset | The bed mesh's lowest X and Y in mm, as `[30,30]`. Unset, the `mesh_min` in `printer.cfg` is used. Takes effect when Klipper next restarts. |
 | [`vo_bed_mesh_max`](print-start.md#bed-mesh-area-and-probe-points) | Unset | The bed mesh's highest X and Y in mm, as `[290,290]`. Unset, the `mesh_max` in `printer.cfg` is used. Takes effect when Klipper next restarts. |
 | [`vo_bed_mesh_probe_count`](print-start.md#bed-mesh-area-and-probe-points) | Unset | Probe points along X and Y, as `[9,9]`. Unset, the `probe_count` in `printer.cfg` is used. Takes effect when Klipper next restarts. |
+| [`vo_measure_z_offset`](print-start.md#measure-the-z-offset-before-each-print) | `0` | `1` measures the Z offset with a test line before each print. |
+| [`vo_measure_z_offset_pause`](print-start.md#measure-the-z-offset-before-each-print) | `1` | `0` prints with the saved Z offset when it can't be measured, instead of pausing. |
 | [`vo_motors_off_minutes`](print-start.md#motors-off-between-prints) | `5` | Minutes with nothing running, unless a print is running or paused, before the motors turn off: `5`, `10`, `30`, or `60`. `0` leaves them on until QIDI's 12-hour idle timeout, and on the Q2, whose idle timeout leaves the motors on, until a print ends or is cancelled. |
 | [`vo_box_link_monitor`](troubleshooting.md#box-link-monitor) | `0` | `1` records Box disconnect details to `vo_box_link.log`. |
 | [`vo_homing_guard`](fixes.md#xy-homing-grinding-into-the-frame) | `1` | `0` stops the guard that checks each X and Y touch is armed before it moves and ends one grinding into the frame. Max 4 only. |
@@ -54,6 +56,7 @@ Valve Oil's earlier `TLTG_` command names, and the earlier `OPTIMIZED_` names of
 |---|---|
 | [`VO_PRINT_CHOICE FILE= [MESH_PROFILE=] [POLAR_COOLER=0\|1]`](print-start.md#mesh-and-polar-cooler-for-one-print) | Chooses the bed mesh (a saved mesh's name, or `""` for an adaptive mesh) and the polar cooler for the next print of `FILE`, as Valve Oil UI's print dialog does. Only that print uses it. `CLEAR=1` drops it. Not during a print. |
 | [`VO_PRINT_SCHEDULE FILE= AT= [SLOTS=] [MESH_PROFILE=] [POLAR_COOLER=0\|1]`](print-start.md#schedule-a-print) | Starts `FILE` at `AT`, in seconds since 1970, up to 7 days ahead, as Valve Oil UI's print dialog does with **Later**. `SLOTS=0:3,1:16` gives each tool's Box slot, 0 to 15 for 1A to 4D and 16 for the external spool. `CANCEL=1` drops the scheduled print, and `DISMISS=1` dismisses the note about one that didn't start. Not during a print. |
+| [`VO_MEASURE_Z_OFFSET NOZZLETEMP= BEDTEMP= NOZZLE=`](print-start.md#measure-the-z-offset-before-each-print) | Measures the Z offset with a test line between prints and shows it without changing anything. |
 | [`VO_PROBE_OFFSET_ACKNOWLEDGE`](print-start.md#the-probes-z-offset) | Acknowledges that Valve Oil reset the probe's Z offset to QIDI's value, so prints can start again. |
 | [`VO_USER_MACROS_RELOAD`](valve-oil-ui.md#your-own-macros) | Loads your own macros from `vo-user-macros.cfg` again without restarting Klipper, and lists any it couldn't load with the reason. Valve Oil UI sends it when you save a macro. |
 | [`VO_KLIPPER`](klipper.md#if-it-doesnt-match-what-was-installed) | Says which release of Valve Oil's Klipper is running, and what changed since it was installed. |
@@ -118,7 +121,7 @@ Fluidd's Settings page has a **Valve Oil** section, and Valve Oil UI an [Updates
 | [`~/valve-oil/auto-update.sh --run`](install.md#automatic-updates) | Runs the update check now. It installs only with automatic updates on. |
 | [`~/valve-oil/box-firmware.sh status`, `install`, `restore`, `rescue`](firmware.md#qidi-box-firmware) | Shows, flashes, or restores QIDI's firmware on each USB Box. |
 | [`~/valve-oil/mainboard-firmware.sh status`, `install`, `restore`, `rescue`](firmware.md#mainboard-closed-loop-reply-fix) | Shows, flashes, or restores QIDI's firmware on the mainboard. |
-| [`~/valve-oil/thr-firmware.sh status`, `install`, `restore`](firmware.md#toolhead-accelerometer-fix) | Shows, flashes, or restores QIDI's firmware on the toolhead board (THR). |
+| [`~/valve-oil/thr-firmware.sh status`, `install`, `restore`](firmware.md#toolhead-board-firmware) | Shows, flashes, or restores QIDI's firmware on the toolhead board (THR). |
 
 See [Installing, updating, and uninstalling](install.md) for the dry run and the OS optimizations.
 
@@ -169,11 +172,11 @@ Over SSH, an install chooses the app:
 
 ## QIDI's cloud
 
-Valve Oil keeps the printer off QIDI's servers, on every install, so a QIDI account can't be used on it. QIDI's own LAN only mode stays on. The touchscreen shows **LAN Only Mode** where the QIDI account was, its **Log in** button is greyed out, and its LAN Only switch, at the bottom of the Wi-Fi page, turns itself back on when you turn it off. QIDI's phone app doesn't work either. Fluidd, Valve Oil UI, and your slicers keep working on your network, and QIDI Studio still finds the printer there. Each attempt to turn LAN only mode off is logged in `moonraker.log` as `vo_moonraker_fixes: general.lan_mode set to ... was answered with 1; LAN only mode stays on`.
+Valve Oil keeps the printer off QIDI's servers, on every install, so a QIDI account can't be used on it. QIDI's own LAN only mode stays on. QIDI's phone app doesn't work either. Fluidd, Valve Oil UI, and your slicers keep working on your network, and QIDI Studio still finds the printer there. Each attempt to turn LAN only mode off is logged in `moonraker.log` as `vo_moonraker_fixes: general.lan_mode set to ... was answered with 1; LAN only mode stays on`.
 
 Nothing on the printer reaches QIDI or the other services QIDI's software contacts: QIDI's cloud, download, MQTT, and P2P servers, Peergine's P2P servers, the services that look up the printer's public address and location, Moonraker's announcements feed, and the time server QIDI's touchscreen app uses. Their names point nowhere in a marked block of `/etc/hosts`, connections to their addresses fail at once, and QIDI's remote access client, `frpc`, stays stopped. Moonraker no longer runs QIDI's cloud connection at all; see [MQTT and Home Assistant](#mqtt-and-home-assistant). The printer still uses its DNS servers, your network's and the public ones QIDI's firmware adds (`1.1.1.1` and `8.8.8.8`), and reaches the rest of the internet, so Valve Oil's updates and the add-ons you install, such as ZeroTier and OctoEverywhere, keep working.
 
-Uninstall removes the block and puts QIDI's own MQTT connection back. LAN only mode stays on until you turn it off on the touchscreen.
+Uninstall removes the block and puts QIDI's own MQTT connection back. LAN only mode stays on until you turn it off in QIDI's app on the touchscreen.
 
 ### MQTT and Home Assistant
 
@@ -192,9 +195,9 @@ Every option is in [Moonraker's MQTT documentation](https://moonraker.readthedoc
 
 ## QIDI's AI detection
 
-QIDI's AI detection, which watches the camera for spaghetti and objects left on the bed, is always off with Valve Oil. On the Max 4 it runs on the printer, and every install and update turns off its service, `algo_app`. The service can use about 190 MB of the printer's 486 MB of memory during a print. The Plus 5's and Smart 5's touchscreen apps show the same AI detection settings, but nothing on those printers runs detection. On the Max 4, a QIDI firmware update starts the service again. After one that Valve Oil runs, Valve Oil's install turns it straight back off; after one from a USB drive, the next install does, or the next automatic update check when automatic updates are on.
+QIDI's AI detection, which watches the camera for spaghetti and objects left on the bed, is always off with Valve Oil. On the Max 4 it runs on the printer, and every install and update turns off its service, `algo_app`. The service can use about 190 MB of the printer's 486 MB of memory during a print. Nothing on the Plus 5 or Smart 5 runs detection. On the Max 4, a QIDI firmware update starts the service again. After one that Valve Oil runs, Valve Oil's install turns it straight back off.
 
-Valve Oil also keeps the AI detection settings that QIDI's touchscreen app saves in Moonraker off, on every printer. Each attempt to turn one on is answered with off and logged in `moonraker.log` as `vo_moonraker_fixes: ai.noodle_detection set to ... was answered with 0; QIDI's AI detection stays off`, with that setting's name.
+Valve Oil also keeps QIDI's AI detection settings in Moonraker off, on every printer. Each attempt to turn one on is answered with off and logged in `moonraker.log` as `vo_moonraker_fixes: ai.noodle_detection set to ... was answered with 0; QIDI's AI detection stays off`, with that setting's name.
 
 Uninstall puts the service back as Valve Oil found it when you choose to undo the [OS optimizations](install.md#os-optimizations), and `--keep-system-optimizations` keeps it off. Those settings stay off until you turn them on.
 

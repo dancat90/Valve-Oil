@@ -169,6 +169,7 @@ Install, reinstall, restore, and uninstall SHALL execute as serialized, idle-pri
 - **WHEN** a guarded section delete is marked to replace the section even if edited, such as QIDI's `BED_MESH_CALIBRATE`, and the operator has edited the section, put it in twice, removed it, or deleted its file
 - **THEN** install and update delete every copy and go on, rather than refusing as for another section that differs from QIDI's
 - **AND** uninstall puts back each copy as the operator left it, and leaves a removed section or file removed
+- **AND** a power cut anywhere in the install or update doesn't change what uninstall puts back once a later install has finished
 
 #### Scenario: A value an earlier release set is replaced
 - **WHEN** a guarded option holds the desired value an earlier release recorded in the ownership ledger, such as the print error macro `OPTIMIZED_CANCEL_PRINT_ON_ERROR` that became `VO_CANCEL_PRINT_ON_ERROR` in 26.11.18.2
@@ -546,7 +547,7 @@ The installer SHALL admit QIDI Q2 firmware `01.01.03.04` under firmware key `q2-
 - **WHEN** installation starts on firmware `01.01.03.04` whose firmware manifest SOC file starts with `QD_Q2C_SOC_`
 - **THEN** the installer names the printer the QIDI Q2C, says it is community-supported, and uses the Q2C stock snapshot, the Q2C variant of every guarded patch, the Q2's `homing.py` source patch, and `installer/klipper/printers/q2/`
 - **AND** the same QIDI macros and sensor are removed as on a Q2, and uninstall puts back the Q2C's own text
-- **AND** QIDI's Q2C touchscreen app is patched for the same duties as the Q2's, its USB Boxes get `box.cfg` in the Q2's layout, and its THR and Boxes get the Q2's images
+- **AND** its USB Boxes get `box.cfg` in the Q2's layout, and its THR and Boxes get the Q2's images
 - **AND** what these specs require of the Q2 they require of the Q2C, except where it needs the chamber heater
 
 #### Scenario: Pausing a print on a printer without a chamber heater
@@ -600,7 +601,7 @@ The installer SHALL admit QIDI Q2 firmware `01.01.03.04` under firmware key `q2-
 
 #### Scenario: The Q2's 480x272 touchscreen
 - **WHEN** an install, update, or boot runs on a Q2
-- **THEN** Valve Oil's boot logo and boot animation are shown shrunk, as The Q2's 480x272 boot screen describes, and QIDI's touchscreen app images are left as they are
+- **THEN** Valve Oil's boot logo and boot animation are shown shrunk, as The Q2's 480x272 boot screen describes
 - **AND** the installer's screens are drawn shrunk to fit it, as Install from a USB drive on the touchscreen and The touchscreen shows the install describe
 
 ### Requirement: Firmware and vendor compatibility surfaces

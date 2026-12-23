@@ -2,8 +2,6 @@
 
 Except for the third-party material identified below, repository-authored content is licensed under the GNU General Public License version 3 only (`GPL-3.0-only`) in [`LICENSE`](LICENSE).
 
-`installer/system/qidiclient-static-gifs.tar.gz` was authored by the project maintainer and is covered by the repository license.
-
 ## GPL-3.0-only components
 
 The full GPLv3 text is available in [`LICENSE`](LICENSE) and [`LICENSES/GPL-3.0-only.txt`](LICENSES/GPL-3.0-only.txt).
@@ -20,10 +18,13 @@ The full GPLv3 text is available in [`LICENSE`](LICENSE) and [`LICENSES/GPL-3.0-
   - `installer/system/klipper_chelper/*.so`
   - `chelper/*.patch`
   - `klipper/` (upstream Klipper v0.14.0 with QIDI's Klipper changes and Valve Oil's port)
+  - `firmware/thr-open/klipper.patch` and `firmware/thr-open/open-valve-oil.*.bin`
 
 The installer payloads are modified QIDI/Klipper homing sources. `homing.py` was modified for QIDI Max 4 homing behavior and timing on 2026-07-26. `homing-sync-reset.py` carries the same modifications against the alternate QIDI source variant dated 2026-07-28. Copyright and licensing notices in those files remain in effect.
 
 `installer/system/klipper_chelper/qidi_c_helper.so` is Klipper's C helper library built unmodified from commit `ca815f52c8420225f93f90698768a5c4714654a9`, byte for byte the library QIDI ships. `installer/system/klipper_chelper/c_helper.so` is the same code built with the patches in [`chelper/`](chelper/), backports of later upstream Klipper commits. [`scripts/build_klipper_chelper.py`](scripts/build_klipper_chelper.py) and [`chelper/README.md`](chelper/README.md) hold the steps that rebuild both.
+
+`firmware/thr-open/open-valve-oil.*.bin` is Klipper's firmware for the toolhead board, built from commit `ca815f52c8420225f93f90698768a5c4714654a9` with `klipper.patch` and `qidi_thr.c`, which is Valve Oil's own. The release bundle carries both beside the image, with the build configuration. [`scripts/build_open_thr_firmware.py`](scripts/build_open_thr_firmware.py) rebuilds the image byte for byte, and [`firmware/thr-open/README.md`](firmware/thr-open/README.md) says how.
 
 `klipper/` is upstream Klipper v0.14.0 (commit `c9559fa04`) with QIDI's GPL-3.0 Klipper sources for the Max 4 (01.01.07.01), Plus 5 and Smart 5 (01.01.02.01) merged in and modified for Valve Oil from 2026-11-22; [`klipper/README.md`](klipper/README.md) describes the changes. Copyright and licensing notices in its files remain in effect, and `klipper/COPYING` is Klipper's license text.
 
@@ -58,6 +59,16 @@ The fixture contains the unmodified `MetadataStorage` class and metascan handler
 - Path: `installer/system/vo_moonraker_mqtt.py`
 
 The file is Moonraker `v0.9.3`'s `moonraker/components/mqtt.py`, Copyright (C) 2021 Eric Callahan, distributed under GNU GPLv3, with the contact address left out of its copyright line. Valve Oil changed it on 2026-11-22: a header says where it comes from, and its `load_component` at the end loads a stand-in that connects nowhere when `moonraker.conf` has no `[mqtt]` section.
+
+### Kalico
+
+- Source: <https://github.com/KalicoCrew/kalico> (`klippy/extras/control_mpc.py` at `5ae413a4`)
+- License: GPL-3.0
+- Paths:
+  - `klipper/klippy/extras/control_mpc.py`
+  - `klipper/klippy/extras/mpc_calibrate.py`
+
+Valve Oil wrote its MPC from Kalico's control law and calibration steps, starting 2026-12-22. `control_mpc.py`'s header says what differs.
 
 ### Shake&Tune
 
@@ -311,6 +322,19 @@ Release bundles carry unmodified copies of the add-on files pinned under `addons
 Tailscale is not carried in release bundles. When the operator installs the Tailscale add-on, the printer downloads Tailscale's own unmodified build for arm64 from <https://pkgs.tailscale.com>, pinned by sha256 under `addons:`. Tailscale is licensed under the BSD 3-Clause License; its source is at <https://github.com/tailscale/tailscale>.
 
 ZeroTier is not carried in release bundles either. When the operator installs the ZeroTier add-on, the printer downloads ZeroTier's own unmodified Debian 11 package for arm64 from <https://download.zerotier.com>, pinned by sha256 under `addons:`, and keeps only its `zerotier-one` program. ZeroTier's agent is licensed under the Mozilla Public License 2.0, and the other components in ZeroTier's build under the ZeroTier Source-Available License for Non-Commercial Use; its source and both licences are at <https://github.com/zerotier/ZeroTierOne>.
+
+## Apprise in release bundles
+
+Release bundles carry unmodified Python wheels from PyPI of [Apprise](https://github.com/caronc/apprise), licensed under the BSD 2-Clause License, and of the packages it needs, pinned under `system_optimizations.apprise` in [`installer/package.yaml`](installer/package.yaml). The bundle builder downloads them; they are not part of this repository. Each wheel carries its own license in its `.dist-info` directory.
+
+## libsmb2 and libnfs
+
+- Source: <https://github.com/sahlberg/libsmb2> (`libsmb2-7.0.0`, commit `62a861a043fadb69ee375464efb17e94099f8f76`) and <https://github.com/sahlberg/libnfs> (`libnfs-8.1.0`, commit `5c48d277783073a1be5aa3ce8ff1ca9a690c20a0`), by Ronnie Sahlberg and contributors
+- License: GNU Lesser General Public License 2.1 or later. libnfs's NFS protocol definitions and the files made from them are under the simplified BSD license.
+- License texts: [`LICENSES/LGPL-2.1.txt`](LICENSES/LGPL-2.1.txt) and [`LICENSES/libnfs-BSD.txt`](LICENSES/libnfs-BSD.txt), also beside the sources with each project's `COPYING`
+- Paths:
+  - `rust/crates/vo-share/vendor/` (the client libraries' sources, unmodified)
+  - `installer/system/vo_services/vo-services`, which has them linked in for the network share
 
 ## Montserrat
 

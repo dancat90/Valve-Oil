@@ -116,9 +116,16 @@ Valve Oil's macros SHALL keep external-spool runout policy independent from vend
 #### Scenario: A start tool on no connected USB Box prints from the external spool
 - **WHEN** a print starts with the USB Box stack loaded and the Box enabled
 - **AND** the start tool's slot is on no connected USB Box, such as T4 with one Box or a tool mapped to the external spool
+- **AND** the print uses only that tool, every tool it uses is mapped to the external spool, or the file doesn't say which tools it uses
 - **THEN** print start turns the Box off, records that print start turned it off, and prepares the external spool without `BOX_PRINT_START`
 - **AND** the start tool change and the rest of the print take their external-spool paths
 - **AND** a tool mapped to a connected Box slot, or any tool on a printer without the USB Box stack, keeps the Box start
+
+#### Scenario: A print that uses several tools asks for the missing slots
+- **WHEN** a print starts with the Box enabled, its start G-code doesn't rule out tool changes, and its file uses several tools, at least one of them on no connected USB Box
+- **THEN** the print pauses before anything loads or leaves the nozzle, with every such tool to be given a slot through `VO_RUNOUT_CONTINUE`
+- **AND** the start goes on once each has one
+- **AND** filament at the toolhead with the hub clear asks about the external spool first
 
 #### Scenario: Use QIDI Box on with no Box attached prints from the external spool
 - **WHEN** a print starts with the Box enabled and no Box attached, by the Box-availability definition
@@ -334,10 +341,10 @@ Valve Oil's configuration SHALL run `UNLOAD_FILAMENT_CONTROL` and `EJECT_FILAMEN
 - **AND** when the flow cuts, the heat step's move to the chute is skipped, so the toolhead goes from the bed drop and any X/Y home straight to the cutter
 - **AND** afterwards extruder moves below `min_extrude_temp` are refused again
 
-#### Scenario: QIDI's touchscreen unload
-- **WHEN** QIDI's touchscreen unloads (`M603`) on any printer, with no print running or paused
+#### Scenario: M603 is the external spool's unload
+- **WHEN** `M603` runs on any printer, with no print running or paused
 - **THEN** it runs `UNLOAD_FILAMENT_CONTROL` of the external spool's slot 16, as Valve Oil UI and the VO screen do, which unloads the external spool or the loaded Box slot cold, drops the bed first, homes only X and Y, and ends at the chute
-- **AND** QIDI's touchscreen gets the states and messages QIDI's `M603` sends, in QIDI's order, and none of the 250 °C heating, Z home, or wipe moves of QIDI's own `M603`
+- **AND** it does none of the 250 °C heating, Z home, or wipe moves of QIDI's own `M603`, and sends none of its status lines
 
 #### Scenario: A cold external spool unload
 - **WHEN** the external spool's unload runs with `COLD=1` or no `COLD`, and no print is running or paused
@@ -480,7 +487,7 @@ With a USB Box attached, when the toolhead filament sensor detects filament, the
 With a USB Box attached, when the toolhead and Box hub sensors both detect filament, `last_load_slot` names a Box slot, and no vendor Box flow is running, Valve Oil's configuration SHALL make `UNLOAD_FILAMENT_CONTROL` of any other slot, the external spool's slot 16 included, unload the `last_load_slot` slot instead and say so on the console. `EJECT_FILAMENT_CONTROL SLOT=16` SHALL be refused. Neither SHALL shut Klipper down.
 
 #### Scenario: Unloading the external spool's or another slot while a Box slot is loaded
-- **WHEN** `UNLOAD_FILAMENT_CONTROL SLOT=16`, as from QIDI's touchscreen, or of another Box slot runs in that state
+- **WHEN** `UNLOAD_FILAMENT_CONTROL SLOT=16`, as from `M603`, or of another Box slot runs in that state
 - **THEN** the loaded Box slot is unloaded as its own unload would be, cold between prints, and the console names that slot
 - **AND** no other slot's motor turns
 
@@ -498,6 +505,11 @@ With a USB Box attached, `LOAD_FILAMENT_CONTROL SLOT=16` into an empty toolhead 
 #### Scenario: The vendor still records a Box slot as loaded
 - **WHEN** the external spool loads in that state and `last_load_slot` names a Box slot
 - **THEN** `last_load_slot` becomes `slot16` before the vendor's load runs, no Box slot moves, and the load heats, waits for filament at the toolhead, and purges it at the chute
+
+#### Scenario: M604 is the external spool's load
+- **WHEN** `M604`, with `T0` or no `T`, runs on any printer
+- **THEN** it runs `LOAD_FILAMENT_CONTROL SLOT=16`, as Valve Oil UI and the VO screen do, which homes only X and Y if they aren't homed and never Z, heats to the external spool's filament whatever `S` says, waits for filament at the toolhead, purges it at the chute, and turns the hotend off
+- **AND** QIDI's later steps, `M604 T1` and `M604 T2`, move and heat nothing, while that load waits and after it ends
 
 #### Scenario: Waiting for the filament
 - **WHEN** the vendor's external-spool load is paused waiting for filament at the toolhead
@@ -544,19 +556,23 @@ Valve Oil's configuration SHALL refuse `LOAD_FILAMENT_CONTROL` of a Box slot, fr
 - **THEN** the vendor load runs unchanged
 
 ### Requirement: QIDI Box tool change only during a print
-Valve Oil's configuration SHALL run the vendor tool change, `T_MANAGER` as called by `T0`–`T15`, only while a print is running or paused, and otherwise SHALL move nothing and say how to load a slot instead. During a print, it SHALL refuse the operator's tool change to a tool on no connected Box, and a vendor tool-change step that raises an error instead of failing SHALL pause the tool-change flow on that step and pause the print, as a failed step does, unless Klipper has shut down.
+Valve Oil's configuration SHALL run the vendor tool change, `T_MANAGER` as called by `T0`–`T15`, only while a print is running or paused, and otherwise move nothing and say how to load a slot. During a print, a change to a tool on no connected Box SHALL be refused from the operator, and SHALL pause to ask for a slot from the print file. A vendor tool-change step that raises an error SHALL pause the flow on that step and the print, as a failed step does, unless Klipper has shut down.
 
 #### Scenario: Tool change outside a print
 - **WHEN** `T<n>` or `T_MANAGER T=<n>` runs with no print running or paused
 - **THEN** no vendor Box flow starts, no heater target changes, and the console names the tool and says to use the QIDI Box card's Load or `LOAD_FILAMENT_CONTROL SLOT=<n>`
 
 #### Scenario: Tool change during a print
-- **WHEN** `T<n>` runs while a print is running or paused, and its slot is on a connected Box or the print file sent it
+- **WHEN** `T<n>` runs while a print is running or paused, and its slot is on a connected Box
 - **THEN** the vendor tool change runs unchanged
 
 #### Scenario: The operator's tool change to a slot on no Box
 - **WHEN** the operator sends `T<n>` or `T_MANAGER T=<n>` while a print is running or paused, with Use QIDI Box on, and the tool's slot is on no connected USB Box, such as `T4` with one Box
 - **THEN** it's refused with an error that names the tool and its slot, before QIDI's code saves the tool, so the saved tool stays as it was and the print resumes on its own tool instead of Klipper shutting down
+
+#### Scenario: The print file's tool change to a slot on no Box
+- **WHEN** the print file sends `T<n>` with Use QIDI Box on and the tool's slot is on no connected USB Box
+- **THEN** QIDI's tool change doesn't run, the tool is saved as the print's, and the print pauses at the chute with the nozzle off to ask for a slot
 
 #### Scenario: The operator's TOOL_CHANGE_START during a print
 - **WHEN** the operator sends QIDI's `TOOL_CHANGE_START` while a print is running or paused
@@ -672,12 +688,7 @@ On the Q2 and Q2C, whose Box feeds faster when its buffer runs low only while QI
 - **THEN** QIDI's pause turns buffer monitoring off and QIDI's resume turns it on again, as on stock
 
 ### Requirement: Valve Oil writes box.cfg for USB Boxes
-Valve Oil SHALL stop the touchscreen app from writing `box.cfg` or `MCU_ID.cfg` or restarting Klipper for the Boxes, and SHALL write `box.cfg` itself in the layout the printer's own touchscreen app writes for the USB Boxes connected whose firmware Klipper can use, and `MCU_ID.cfg` in the app's form for the mainboard connected. A USB Box whose firmware Klipper can't use MUST NOT stop Klipper from starting with the other Boxes.
-
-#### Scenario: The touchscreen app starts or sees a Box
-- **WHEN** the patched app starts, or a USB Box connects or disconnects
-- **THEN** the app writes no `box.cfg` or `MCU_ID.cfg`, saves no `box_count`, and restarts no Klipper for the Boxes
-- **AND** it still shows the Boxes' firmware versions and notices
+Valve Oil SHALL write `box.cfg` in the layout the printer's own touchscreen app writes for the USB Boxes connected whose firmware Klipper can use, and `MCU_ID.cfg` in the app's form for the mainboard connected. A USB Box whose firmware Klipper can't use MUST NOT stop Klipper from starting with the other Boxes.
 
 #### Scenario: Mainboard name changes
 - **WHEN** the mainboard's `/dev/serial/by-id` name differs from `MCU_ID.cfg`, as after a mainboard flash
@@ -707,12 +718,8 @@ Valve Oil SHALL stop the touchscreen app from writing `box.cfg` or `MCU_ID.cfg` 
 - **AND** the monitor names it again at each run, so the warning survives a restart of the monitor, Moonraker, or Klipper, and goes once the Box is disconnected or listed
 
 #### Scenario: box.cfg in another layout
-- **WHEN** `box.cfg` is neither in the layout the patched app writes nor lists no Box, such as a file edited by hand
+- **WHEN** `box.cfg` is neither in the layout the app writes nor lists no Box, such as a file edited by hand
 - **THEN** Valve Oil leaves it as it is, leaves no Box out of it, and restarts nothing
-
-#### Scenario: Unreviewed touchscreen app
-- **WHEN** Valve Oil is installed and the touchscreen app on disk isn't a reviewed build, or isn't running, as with the VO screen on the touchscreen
-- **THEN** Valve Oil's monitor still writes `box.cfg` and `MCU_ID.cfg`
 
 ### Requirement: Box numbers stay with each Box
 Each USB Box SHALL keep its number, and so its slots, wherever it is plugged in and whatever its firmware names it over USB, from a record Valve Oil keeps on the printer. A Box SHALL be told by the USB serial number in its `/dev/serial/by-id` name.
@@ -752,11 +759,11 @@ Valve Oil SHALL restart Klipper for a Box change only while no print runs or is 
 - **THEN** the monitor changes nothing, and it runs once after the operation ends
 
 ### Requirement: Uninstall gives box.cfg back to QIDI
-Uninstall SHALL remove the monitor and its record and restore the touchscreen app's original bytes.
+Uninstall SHALL remove the monitor and its record and let QIDI's touchscreen app run again.
 
 #### Scenario: Uninstall
 - **WHEN** Valve Oil is uninstalled
-- **THEN** the app is QIDI's original build again, the monitor's rule and service are gone, and the app rebuilds `box.cfg` at its next start
+- **THEN** QIDI's app runs again, the monitor's rule and service are gone, and the app rebuilds `box.cfg` at its next start
 
 ### Requirement: QIDI Box slot inserts grab at once
 When filament is inserted at a USB QIDI Box slot's inlet while a print is printing or between prints, Valve Oil's configuration SHALL grab it 50 mm into the slot at QIDI's grab speed and acceleration without holding back Klipper's G-code queue or the toolhead, keeping saved vendor Box state as QIDI does. Between prints, with tag reads on insertion on and the hub sensor clear, each slot inserted SHALL then run to the hub and park, one at a time in slot order, reading its tag.
