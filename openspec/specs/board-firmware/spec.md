@@ -494,6 +494,10 @@ While the load cell is armed for homing, the open THR firmware SHALL stop the mo
 - **WHEN** the nozzle touches the bed, or the load cell stops answering, after a homing move has run for more than 29.8 s
 - **THEN** the move stops as it does early in a move
 
+#### Scenario: Contact before the move's trigger has started
+- **WHEN** the nozzle touches the bed after the load cell is armed and before the trigger that stops the move has reached the THR
+- **THEN** the move stops when that trigger starts
+
 #### Scenario: One spoiled reading
 - **WHEN** one reading is garbled while the nozzle is clear of the bed
 - **THEN** homing goes on
@@ -510,7 +514,15 @@ The open THR firmware SHALL use a load cell reading, for a single reading, the z
 - **THEN** no spoiled reading ends it
 
 ### Requirement: Open THR firmware waits for the load cell have a limit
-The open THR firmware SHALL shut down with `CS1237 timeout` when a load cell command has waited 150 ms without a usable reply from the chip, and SHALL go on answering Klipper and feeding its watchdog meanwhile.
+The open THR firmware SHALL shut down with `CS1237 timeout` when a load cell command has waited 150 ms without a usable reply from the chip, and SHALL go on answering Klipper and feeding its watchdog meanwhile. A query that the chip answers within 12 ms SHALL be answered before it is acknowledged, because Klipper otherwise sends it again.
+
+#### Scenario: A zero before homing
+- **WHEN** Klipper asks for a zero, a configuration, or a reading from a load cell that works
+- **THEN** it gets one reply and sends the query once
+
+#### Scenario: A load cell at its limit
+- **WHEN** Klipper asks for one reading while the load cell reads the chip's limit
+- **THEN** the reply is the limit
 
 #### Scenario: No load cell
 - **WHEN** Klipper configures a load cell that never answers
