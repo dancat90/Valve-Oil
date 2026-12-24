@@ -175,13 +175,13 @@ To remove everything instead, see [Uninstall](install.md#uninstall).
 
 ## Box link monitor
 
-When a Box drops with `Lost communication with MCU 'mcu_boxN'`, nothing records why by default. The Box link monitor does. It's **off by default**. Turn it on from Fluidd's console:
+When a Box drops with `Lost communication with MCU 'mcu_boxN'`, nothing records why by default. The Box link monitor does. It's **off by default**. Turn on **Box link monitor** in **Settings → Printer** in Valve Oil UI, or use the console:
 
 ```gcode
 SAVE_VARIABLE VARIABLE=vo_box_link_monitor VALUE=1
 ```
 
-It writes `printer_data/logs/vo_box_link.log`, which the [support bundle](#reporting-a-problem) includes. Set the variable back to `0` to stop recording. Both take effect without a restart.
+It writes `printer_data/logs/vo_box_link.log`, which the [support bundle](#reporting-a-problem) includes. Turn it off, or set the variable back to `0`, to stop recording. Both take effect without a restart.
 
 **To find out why a Box dropped:**
 
