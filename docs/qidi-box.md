@@ -102,7 +102,7 @@ Each Box's processor temperature shows in Fluidd's temperature card as **Box1 MC
 
 ### Box heater switching speed
 
-The Box heater switches on and off 10 times a second. If that makes lights on the same circuit flicker, make it switch faster, as `pwm_cycle_time` does for the bed and chamber heaters. The value is in seconds and applies to every USB Box:
+The Box heater switches on and off 10 times a second. If that makes lights on the same circuit flicker, make it switch faster, as `pwm_cycle_time` does for the bed and chamber heaters. Lower **Heater switching cycle** in **Settings → Printer** in Valve Oil UI and restart Klipper, or use the console. The value is in seconds and applies to every USB Box:
 
 ```text
 SAVE_VARIABLE VARIABLE=vo_box_heater_pwm_cycle_time VALUE=0.02
@@ -122,12 +122,14 @@ While a Box's heater has a target, each of its empty slots turns its spool back 
 
 QIDI runs a USB Box's two fans while the Box heats or a slot motor is on, and while the Box air is above 35 °C. A Box sitting near 35 °C, as on top of a printer with a hot chamber, kept switching its fans on and off. The fans now keep running until the air is 0.5 °C lower.
 
-On a printer whose chamber keeps the Box warm, a higher temperature stops the fans running all print. Both settings apply to every USB Box without a restart:
+On a printer whose chamber keeps the Box warm, or in a warm room, a higher temperature stops the fans running all the time. In Valve Oil UI, raise **Circulation fans start above** in **Settings → Printer → QIDI Box**, or use the console. Both settings apply to every USB Box without a restart:
 
 - `SAVE_VARIABLE VARIABLE=vo_box_fan_threshold VALUE=40` starts the fans above 40 °C. From `35` to `45`. Some filaments soften in a warmer Box with no air moving.
 - `SAVE_VARIABLE VARIABLE=vo_box_fan_hysteresis VALUE=1` keeps them running until the air is 1 °C below that. From `0`, QIDI's behaviour, to `2`.
 
 Heating and slot motors still run the fans. RS-485 Boxes are unchanged.
+
+Don't change the temperature in `box.cfg`. Valve Oil stops updating an edited `box.cfg` when you connect or disconnect a Box.
 
 ### Box humidity
 
