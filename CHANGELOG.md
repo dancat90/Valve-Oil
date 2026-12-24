@@ -1,5 +1,9 @@
 # Changelog
 
+## 26.12.23.2
+- Fixed seven settings that never showed in Valve Oil UI's **Settings → Printer**: **Circulation fans start above**, **Fan margin**, and **Heater switching cycle** for USB QIDI Boxes, the finished print light, the beeper in quiet hours, **Sweeping resonance test**, and **Box link monitor**. The finished print light and the beeper in quiet hours now show on the VO screen too. If your Box's fans never stop because the room or the printer keeps it warm, raise **Circulation fans start above**. See [Box fans on a warm printer](docs/qidi-box.md#box-fans-on-a-warm-printer).
+- Printer warnings, installer messages, and Valve Oil UI no longer send you to Fluidd for logs, errors, or settings. They name the place in Valve Oil UI instead, such as **Logs** on the System screen.
+
 ## 26.12.23.1
 - The printer can now measure the Z offset itself before each print. It prints a short test line in front of the prime line, measures its height with the nozzle's load cell, and prints with the offset that puts the nozzle at the height the slicer asks for. When a measurement fails, the print pauses before the prime line and says why, and **Resume** prints with your saved Z offset. You can turn that pause off. Turn on **Measure Z offset before each print** in Settings → Printer in Valve Oil UI or on the VO screen. It's off by default, and works with Valve Oil's start G-code you already have in your slicer, including in files you've already sliced. See [Measure the Z offset before each print](docs/print-start.md#measure-the-z-offset-before-each-print).
 - The printer can send you notifications when a print finishes, fails, or pauses and needs you, and why. Pick ntfy, Discord, Telegram, Pushover, email, Home Assistant, or any other service Apprise knows in Valve Oil UI under **Settings → Notifications**, choose the events for each, and add a camera photo if you like. See [Notifications](docs/notifications.md).
